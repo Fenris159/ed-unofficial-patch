@@ -707,6 +707,7 @@ void LauncherSession::startRouteAndWatch(const std::wstring& source, const std::
         return;
     }
     const bool sharedSteamPrefix = route.kind == RouteKind::Steam && ops.underWine && !ops.wrappedCarriesMode;
+    const bool hostSteamHandoff = sharedSteamPrefix && !ops.steamHandoffPath.empty();
     const bool routeCarriesMode = route.carriesMode || ops.wrappedCarriesMode;
     // If an existing VR player already has mode 3..6 in Settings.xml and vr_3d_mode is still
     // NotSet, seed and persist that choice so it survives between sessions; NotSet stays
@@ -731,6 +732,28 @@ void LauncherSession::startRouteAndWatch(const std::wstring& source, const std::
         changed();
         return;
     }
+    if (hostSteamHandoff) {
+        // Steam's proton waitforexitandrun blocks in wineserver -w until every Wine client in the
+        // shared prefix exits. Record the requested mode for the Linux host wrapper and close ED-UP
+        // first so Steam can launch Elite without deadlocking on our wineserver.
+        if (!writeSteamHandoffOption(ops.steamHandoffPath, route.steamLaunchOption, &error)) {
+            if (finishSettings) finishSettings(false);
+            if (preparedMode && env_.restoreLaunchMode) env_.restoreLaunchMode();
+            playLine_ = error.empty() ? "Could not write the Linux Steam launch handoff request." : error;
+            changed();
+            return;
+        }
+        if (finishSettings) finishSettings(true);
+        const bool modeApplied = routeCarriesMode || (static_cast<bool>(env_.prepareLaunchMode) && !skipUnsetVr);
+        rememberPlay(gameDir, modeApplied ? (vr ? "vr" : "flat") : nullptr);
+        steamHandoffDone_ = true;
+        playing_ = true;
+        gameStarted_ = false;
+        playLine_ = "Closing ED-UP to start Elite through Steam...";
+        changed();
+        if (env_.closeWindow) env_.closeWindow();
+        return;
+    }
     if (!startRoute(route, ops, elevated, &error)) {
         if (finishSettings) finishSettings(false);
         if (preparedMode && env_.restoreLaunchMode) env_.restoreLaunchMode();
@@ -743,6 +766,7 @@ void LauncherSession::startRouteAndWatch(const std::wstring& source, const std::
     // or Settings.xml was updated for the chosen mode.
     const bool modeApplied = routeCarriesMode || (static_cast<bool>(env_.prepareLaunchMode) && !skipUnsetVr);
     rememberPlay(gameDir, modeApplied ? (vr ? "vr" : "flat") : nullptr);
+    steamHandoffDone_ = false;
     playing_ = true;
     gameStarted_ = false;
     // Opening the address only submits a request to the host. Observe the game
@@ -830,6 +854,7 @@ void LauncherSession::beginDirectPlay(const std::wstring& source, const std::wst
                                       const WatchNames& names, const WatchTiming& timing,
                                       const PreparePlaySettings& prepareSettings) {
     rememberPlay(gameDir, vr ? "vr" : "flat");
+    steamHandoffDone_ = false;
     playing_ = true;
     gameStarted_ = false;
     playLine_ = "Signing in to Frontier...";

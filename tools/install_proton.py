@@ -8,8 +8,10 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 
 
 APP_ID = "359320"
@@ -18,6 +20,11 @@ MAX_VDF = 4 * 1024 * 1024
 OPENXR_IMPORT_ENV = "PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES"
 RUN_AS_USER_MESSAGE = "run as the game owner without sudo"
 INSTALLED_LAUNCHER_ENV = "EDUP_LINUX_INSTALLED_LAUNCHER"
+STEAM_HANDOFF_ENV = "EDUP_LINUX_STEAM_HANDOFF"
+STEAM_HANDOFF_OPTIONS = ("VR", "option1")
+STEAM_HANDOFF_FILENAME = "launch.txt"
+STEAM_HANDOFF_WINESERVER_WAIT_S = 15
+STEAM_HANDOFF_SPAWN_CHECK_S = 0.5
 
 
 def parser():
@@ -802,6 +809,7 @@ def build_epic_plan(args, launcher, forwarded, home, env_in):
     env["WINEPREFIX"] = str(prefix)
     env["STEAM_COMPAT_INSTALL_PATH"] = str(install_root)
     env.pop(INSTALLED_LAUNCHER_ENV, None)
+    env.pop(STEAM_HANDOFF_ENV, None)
     if args.managed_launcher:
         env[INSTALLED_LAUNCHER_ENV] = "1"
     runtime = None
@@ -855,7 +863,197 @@ def build_epic_plan(args, launcher, forwarded, home, env_in):
     return command, env, (game, compatdata or prefix, runner, runtime)
 
 
-def build_plan(args, *, script=Path(__file__), home=Path.home(), environ=None):
+def _is_executable_file(path):
+    try:
+        return path.is_file() and os.access(path, os.X_OK)
+    except OSError:
+        return False
+
+
+def steam_remote_candidates(steam_root, environ):
+    """Return existing steam-runtime-steam-remote executables for forwarding URIs to a running Steam client."""
+    candidates = [
+        steam_root / "ubuntu12_32/steam-runtime/amd64/usr/bin/steam-runtime-steam-remote",
+        steam_root / "steamrt64/pv-runtime/steam-runtime-steamrt/bin/steam-runtime-steam-remote",
+    ]
+    from_path = shutil.which("steam-runtime-steam-remote", path=environ.get("PATH"))
+    if from_path:
+        candidates.append(Path(from_path))
+    found = []
+    seen = set()
+    for candidate in candidates:
+        key = str(candidate)
+        if key not in seen and _is_executable_file(candidate):
+            seen.add(key)
+            found.append(candidate)
+    return found
+
+
+def has_steam_uri_handler(environ, *, run_cmd=subprocess.run):
+    """True when the desktop has a Steam .desktop handler registered for steam:// URIs."""
+    xdg_mime = shutil.which("xdg-mime", path=environ.get("PATH"))
+    if not xdg_mime:
+        return False
+    try:
+        result = run_cmd([xdg_mime, "query", "default", "x-scheme-handler/steam"], env=environ,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                         text=True, timeout=2, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    handler = (result.stdout or "").strip().lower()
+    return result.returncode == 0 and handler.endswith(".desktop") and "steam" in handler
+
+
+def can_handoff_steam(steam_ctx, environ, *, run_cmd=subprocess.run):
+    """True when the host wrapper has a concrete way to send a steam:// launch URI to Steam."""
+    if not steam_ctx:
+        return False
+    if steam_ctx.get("flatpak_run"):
+        return True
+    steam_root = steam_ctx["steam_root"]
+    if steam_remote_candidates(steam_root, environ):
+        return True
+    if shutil.which("steam", path=environ.get("PATH")):
+        return True
+    if _is_executable_file(steam_root / "steam.sh"):
+        return True
+    has_opener = bool(shutil.which("xdg-open", path=environ.get("PATH")) or
+                      shutil.which("gio", path=environ.get("PATH")))
+    return has_opener and has_steam_uri_handler(environ, run_cmd=run_cmd)
+
+
+def inject_steam_handoff_env(command, env, handoff_windows, *, flatpak_id=None):
+    """Add EDUP_LINUX_STEAM_HANDOFF to a resolved Steam launch plan (native or Flatpak)."""
+    if flatpak_id is not None:
+        prefix = "--env=%s=" % STEAM_HANDOFF_ENV
+        updated = [word for word in command if not word.startswith(prefix)]
+        cut = updated.index(flatpak_id)
+        updated.insert(cut, "%s%s" % (prefix, handoff_windows))
+        return updated, dict(env)
+    updated_env = dict(env)
+    updated_env[STEAM_HANDOFF_ENV] = handoff_windows
+    return list(command), updated_env
+
+
+def read_steam_handoff_option(path, *, expected_uid=None):
+    """Read and validate the Steam launch option written by ed-up-launcher.exe, else None."""
+    try:
+        if path.is_symlink():
+            return None
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(path, flags)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 64:
+            return None
+        if expected_uid is not None and hasattr(os, "geteuid") and info.st_uid != expected_uid:
+            return None
+        data = os.read(fd, 65)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    if len(data) > 64:
+        return None
+    try:
+        token = data.decode("utf-8").strip()
+    except UnicodeDecodeError:
+        return None
+    return token if token in STEAM_HANDOFF_OPTIONS else None
+
+
+def wineserver_path(proton_script):
+    """Locate Proton's wineserver binary beside the selected proton script, else None."""
+    for relative in ("files/bin/wineserver", "dist/bin/wineserver"):
+        candidate = proton_script.parent / relative
+        if _is_executable_file(candidate):
+            return candidate
+    return None
+
+
+def wait_for_prefix_wineserver(steam_ctx, environ, *, run_cmd=subprocess.run):
+    """Wait (bounded) for the prefix's wineserver to finish shutting down before invoking Steam."""
+    compatdata = steam_ctx["compatdata"]
+    host_proton = steam_ctx.get("host_proton") or steam_ctx["proton"]
+    host_ws = wineserver_path(host_proton)
+    if host_ws is None:
+        return
+    flatpak_run = steam_ctx.get("flatpak_run")
+    if flatpak_run:
+        sandbox_proton = steam_ctx["sandbox_proton"]
+        sandbox_ws = (sandbox_proton.parent / host_ws.relative_to(host_proton.parent)).as_posix()
+        permissions = {compatdata}
+        if not inside(sandbox_proton, Path("/app")) and not inside(sandbox_proton, Path("/usr")):
+            permissions.add(sandbox_proton.parent)
+        command = [*flatpak_run] + [
+            "--filesystem=" + str(path) for path in sorted(permissions, key=str)
+        ] + ["--env=WINEPREFIX=" + str(compatdata / "pfx"),
+             "--command=" + sandbox_ws, "com.valvesoftware.Steam", "-w"]
+        ws_env = dict(environ)
+    else:
+        command = [str(host_ws), "-w"]
+        ws_env = dict(environ)
+        ws_env["WINEPREFIX"] = str(compatdata / "pfx")
+        ws_env["STEAM_COMPAT_DATA_PATH"] = str(compatdata)
+    try:
+        run_cmd(command, env=ws_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, timeout=STEAM_HANDOFF_WINESERVER_WAIT_S, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return
+
+
+def _spawn_detached_steam(command, environ, *, popen=subprocess.Popen, wait_s=STEAM_HANDOFF_SPAWN_CHECK_S):
+    kwargs = dict(env=environ, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL, close_fds=True)
+    if os.name == "posix":
+        kwargs["start_new_session"] = True
+    try:
+        process = popen(command, **kwargs)
+    except OSError:
+        return False
+    try:
+        return process.wait(timeout=wait_s) == 0
+    except subprocess.TimeoutExpired:
+        return True
+
+
+def submit_steam_launch(uri, steam_ctx, environ, *, run_cmd=subprocess.run, popen=subprocess.Popen):
+    """Deliver steam://launch/<appid>/<option> to Steam on the host after the prefix is released."""
+    flatpak_run = steam_ctx.get("flatpak_run")
+    if flatpak_run:
+        return _spawn_detached_steam([*flatpak_run, "com.valvesoftware.Steam", uri], environ, popen=popen)
+    steam_root = steam_ctx["steam_root"]
+    for remote in steam_remote_candidates(steam_root, environ):
+        try:
+            result = run_cmd([str(remote), uri], env=environ, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if result.returncode == 0:
+            return True
+    fallbacks = []
+    if has_steam_uri_handler(environ, run_cmd=run_cmd):
+        xdg_open = shutil.which("xdg-open", path=environ.get("PATH"))
+        gio = shutil.which("gio", path=environ.get("PATH"))
+        if xdg_open:
+            fallbacks.append([xdg_open, uri])
+        elif gio:
+            fallbacks.append([gio, "open", uri])
+    steam_bin = shutil.which("steam", path=environ.get("PATH"))
+    if steam_bin:
+        fallbacks.append([steam_bin, uri])
+    steam_sh = steam_root / "steam.sh"
+    if _is_executable_file(steam_sh):
+        fallbacks.append([str(steam_sh), uri])
+    for command in fallbacks:
+        if _spawn_detached_steam(command, environ, popen=popen):
+            return True
+    return False
+
+
+def _build_plan_with_context(args, *, script=Path(__file__), home=Path.home(), environ=None, steam_handoff=None):
     env_in = os.environ if environ is None else environ
     forwarded = launcher_args(args)
     launcher = launcher_path(args, script)
@@ -889,7 +1087,8 @@ def build_plan(args, *, script=Path(__file__), home=Path.home(), environ=None):
             raise ValueError("no valid Elite Steam or Epic install found; pass --store epic --game-dir PATH "
                              "--prefix PATH and --wine PATH (or --proton PATH) for an unowned install")
     if store == "epic":
-        return build_epic_plan(args, launcher, forwarded, home, env_in)
+        command, env, details = build_epic_plan(args, launcher, forwarded, home, env_in)
+        return command, env, details, None
     if args.wine:
         raise ValueError("--wine is an Epic option; use --store epic")
     steam_roots = roots(args, home, env_in)
@@ -927,6 +1126,7 @@ def build_plan(args, *, script=Path(__file__), home=Path.home(), environ=None):
                STEAM_COMPAT_INSTALL_PATH=str(install_root),
                STEAM_COMPAT_LIBRARY_PATHS=":".join(str(lib / "steamapps") for lib in libraries(steam_root)))
     env.pop(INSTALLED_LAUNCHER_ENV, None)
+    env.pop(STEAM_HANDOFF_ENV, None)
     if args.managed_launcher:
         env[INSTALLED_LAUNCHER_ENV] = "1"
     if OPENXR_IMPORT_ENV in sandbox_env:
@@ -939,6 +1139,7 @@ def build_plan(args, *, script=Path(__file__), home=Path.home(), environ=None):
         # The launcher runs outside Steam's game launch options. Import the host runtime
         # into its own Pressure Vessel container so the OpenXR probe can reach it.
         env.setdefault(OPENXR_IMPORT_ENV, "1")
+    flatpak_run = None
     if selected:
         installation, deployment = selected
         config = flatpak_metadata(deployment)
@@ -952,13 +1153,13 @@ def build_plan(args, *, script=Path(__file__), home=Path.home(), environ=None):
             raise ValueError("Flatpak executable missing; install the selected Steam Flatpak")
         user_installation, _ = flatpak_installations(home, env_in)
         selector = "--user" if installation == user_installation else "--system"
+        flatpak_run = [flatpak, "run", selector, "--arch=" + relative.parts[0], "--branch=" + relative.parts[1]]
         permissions = {launcher.parent if args.managed_launcher else launcher, steam_root, compatdata,
                        *libraries(steam_root)}
         if not inside(sandbox_proton, Path("/app")) and not inside(sandbox_proton, Path("/usr")):
             permissions.add(sandbox_proton.parent)
         env.update(sandbox_env)
-        command = [flatpak, "run", selector, "--arch=" + relative.parts[0],
-                   "--branch=" + relative.parts[1], "--command=" + command[0]] + [
+        command = [*flatpak_run, "--command=" + command[0]] + [
             "--filesystem=" + str(path) for path in sorted(permissions, key=str)
         ] + ["--unset-env=" + key for key in sorted(env_in.keys() - env.keys())
         ] + ["--env=%s=%s" % (key, env[key]) for key in sorted(env)
@@ -966,7 +1167,25 @@ def build_plan(args, *, script=Path(__file__), home=Path.home(), environ=None):
              or key.startswith("STEAM_COMPAT_")
         ] + [flatpak_id] + command[1:]
         env = dict(env_in)
-    return command, env, (game, compatdata, proton, runtime)
+    if steam_handoff:
+        command, env = inject_steam_handoff_env(command, env, steam_handoff,
+                                                flatpak_id=flatpak_id if selected else None)
+    steam_ctx = {
+        "steam_root": steam_root,
+        "compatdata": compatdata,
+        "proton": proton,
+        "host_proton": host_file(proton) if host_file else proton,
+        "sandbox_proton": sandbox_proton,
+        "flatpak_run": flatpak_run,
+        "flatpak_id": flatpak_id if selected else None,
+    }
+    return command, env, (game, compatdata, proton, runtime), steam_ctx
+
+
+def build_plan(args, *, script=Path(__file__), home=Path.home(), environ=None, steam_handoff=None):
+    command, env, details, _steam_ctx = _build_plan_with_context(
+        args, script=script, home=home, environ=environ, steam_handoff=steam_handoff)
+    return command, env, details
 
 
 def hybrid_gpu_hint(environ, *, pci_root=Path("/sys/bus/pci/devices")):
@@ -1036,13 +1255,15 @@ def choose_desktop_steam_install(environ, matches):
 
 
 def run(args, *, script=Path(__file__), home=Path.home(), environ=None,
-        launch=subprocess.run, platform=sys.platform, geteuid=getattr(os, "geteuid", lambda: 1)):
+        launch=subprocess.run, platform=sys.platform, geteuid=getattr(os, "geteuid", lambda: 1),
+        steam_submit=submit_steam_launch, wait_wineserver=wait_for_prefix_wineserver,
+        steam_can_handoff=can_handoff_steam):
     if platform != "linux" and not args.dry_run:
         raise ValueError("run this wrapper on Linux; use ed-up-launcher.exe on Windows")
     env_check = os.environ if environ is None else environ
     while True:
         try:
-            command, env, (game, compatdata, proton, runtime) = build_plan(
+            command, env, (game, compatdata, proton, runtime), steam_ctx = _build_plan_with_context(
                 args, script=script, home=home, environ=env_check)
             break
         except AmbiguousGameStore:
@@ -1098,12 +1319,42 @@ def run(args, *, script=Path(__file__), home=Path.home(), environ=None,
         return 0
     if gpu_tip:
         print("EDVR: %s" % gpu_tip, file=sys.stderr)
-    if geteuid() == 0:
+    uid = geteuid()
+    if uid == 0:
         raise ValueError(RUN_AS_USER_MESSAGE)
+    handoff_dir = None
+    handoff_file = None
+    if steam_ctx is not None and steam_can_handoff(steam_ctx, env_check):
+        drive_c = compatdata / "pfx" / "drive_c"
+        try:
+            handoff_dir = tempfile.TemporaryDirectory(prefix=".edup-steam-handoff-", dir=drive_c)
+            candidate_file = Path(handoff_dir.name) / STEAM_HANDOFF_FILENAME
+            handoff_windows = windows_path(candidate_file, compatdata)
+            command, env = inject_steam_handoff_env(
+                command, env, handoff_windows, flatpak_id=steam_ctx["flatpak_id"])
+            handoff_file = candidate_file
+        except (OSError, ValueError):
+            if handoff_dir is not None:
+                handoff_dir.cleanup()
+                handoff_dir = None
+    option = None
     try:
-        return launch(command, env=env, check=False).returncode
-    except OSError as exc:
-        raise ValueError("could not start the selected Wine/Proton runtime: %s" % exc) from exc
+        try:
+            returncode = launch(command, env=env, check=False).returncode
+        except OSError as exc:
+            raise ValueError("could not start the selected Wine/Proton runtime: %s" % exc) from exc
+        if returncode == 0 and handoff_file is not None:
+            option = read_steam_handoff_option(handoff_file, expected_uid=uid)
+    finally:
+        if handoff_dir is not None:
+            handoff_dir.cleanup()
+    if option is not None:
+        wait_wineserver(steam_ctx, env_check)
+        uri = "steam://launch/%s/%s" % (APP_ID, option)
+        if not steam_submit(uri, steam_ctx, env_check):
+            raise ValueError("ED-UP closed to release the Proton prefix, but could not start Elite in Steam. "
+                             "Start Elite Dangerous from Steam.")
+    return returncode
 
 
 def launcher_self_test(parse, root, script, home, env, launch, calls):
@@ -1510,9 +1761,10 @@ def epic_self_test():
         incoming_prefix = env.pop("WINEPREFIX")
         refuses(("--store", "epic", "--game-dir", str(game)), "configurations match")
         command, launch_env, _ = build_plan(parse("--store", "epic", "--game-dir", str(game),
-            "--prefix", str(prefix), "--wine", str(wine)), script=script, home=home, environ=env)
+            "--prefix", str(prefix), "--wine", str(wine)), script=script, home=home,
+            environ={**env, STEAM_HANDOFF_ENV: r"C:\stale\launch.txt"})
         assert command == expected[:-3] and launch_env["WINEPREFIX"] == str(prefix)
-        assert "WINEDEBUG" not in launch_env
+        assert "WINEDEBUG" not in launch_env and STEAM_HANDOFF_ENV not in launch_env
         env["WINEPREFIX"] = incoming_prefix
         env.pop("LEGENDARY_CONFIG_PATH")
         competing_installed.unlink()
@@ -2498,6 +2750,321 @@ def steam_context_self_test(only=None):
     assert not failures, "; ".join(failures)
 
 
+def steam_handoff_self_test():
+    """Verify the Linux Steam host handoff across native Steam, Flatpak Steam, dry-run, and failure paths."""
+    from contextlib import redirect_stdout
+    import io
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        home = root / "home"
+        steam = home / ".local/share/Steam"
+        script = root / "tools/install_proton.py"
+        script.parent.mkdir(parents=True)
+        exe = script.parent / "ed-up-launcher.exe"
+        exe.write_bytes(b"exe")
+        proton = steam / "steamapps/common/Proton-Test"
+        if os.name == "nt":
+            proton = Path("//?/" + proton.resolve().as_posix())
+        (proton / "files/bin").mkdir(parents=True)
+        (proton / "files/share/default_pfx").mkdir(parents=True)
+        (proton / "proton").write_bytes(b"script")
+        (proton / "toolmanifest.vdf").write_text(
+            '"manifest" { "require_tool_appid" "4183110" }', encoding="utf-8")
+        ws_bin = proton / "files/bin/wineserver"
+        ws_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        ws_bin.chmod(0o700)
+        runtime = steam / "steamapps/common/SteamLinuxRuntime_4"
+        runtime.mkdir(parents=True)
+        (runtime / "_v2-entry-point").write_bytes(b"script")
+        (steam / "steamapps/appmanifest_4183110.acf").write_text(
+            '"AppState" { "appid" "4183110" "installdir" "SteamLinuxRuntime_4" "StateFlags" "4" }',
+            encoding="utf-8")
+        game = steam / "steamapps/common/Elite Dangerous" / PRODUCT
+        game.mkdir(parents=True)
+        (game / "EliteDangerous64.exe").write_bytes(b"game")
+        (steam / "steamapps/appmanifest_359320.acf").write_text(
+            '"AppState" { "appid" "359320" "installdir" "Elite Dangerous" }', encoding="utf-8")
+        (steam / "steamapps/libraryfolders.vdf").write_text(
+            '"libraryfolders" { "0" { "path" "' + str(steam) + '" "apps" { "359320" "1" } } }',
+            encoding="utf-8")
+        compat = steam / "steamapps/compatdata/359320"
+        drive_c = compat / "pfx/drive_c"
+        drive_c.mkdir(parents=True)
+        record_lines = ["11.0-1", str(proton / "files/share/fonts"), str(proton / "files/lib"),
+                        str(steam), "0", "0", "0", str(proton / "files/share/default_pfx")]
+        (compat / "config_info").write_text(
+            "\n".join(p.replace("\\", "/") for p in record_lines) + "\n", encoding="utf-8")
+        dos = compat / "pfx/dosdevices"
+        dos.mkdir()
+        original_windows_path = globals()["windows_path"]
+        if os.name != "nt":
+            (dos / "c:").symlink_to(drive_c, target_is_directory=True)
+            (dos / "s:").symlink_to(steam, target_is_directory=True)
+            (dos / "z:").symlink_to("/", target_is_directory=True)
+        else:
+            def mock_windows_path(path, _compat):
+                if inside(path, drive_c):
+                    return "C:\\" + "\\".join(path.relative_to(drive_c).parts)
+                return "S:\\" + "\\".join(path.relative_to(steam).parts)
+            globals()["windows_path"] = mock_windows_path
+
+        try:
+            # 1. Option reader validation (allowlist, size, malformed, directory, symlink).
+            scratch = root / "handoff-reader"
+            scratch.mkdir()
+            for raw, expected in (("VR\n", "VR"), ("option1\r\n", "option1"), ("VR", "VR"),
+                                  ("option1", "option1"), ("", None), ("flat\n", None),
+                                  ("steam://launch/359320/VR\n", None), ("VR extra\n", None),
+                                  ("V" * 65, None)):
+                sample = scratch / "launch.txt"
+                sample.write_text(raw, encoding="utf-8")
+                assert read_steam_handoff_option(sample) == expected, f"unexpected result for {raw!r}"
+            sample = scratch / "bad-utf8.txt"
+            sample.write_bytes(b"\xff\xfeVR\n")
+            assert read_steam_handoff_option(sample) is None
+            assert read_steam_handoff_option(scratch / "absent.txt") is None
+            assert read_steam_handoff_option(scratch) is None
+            if os.name != "nt":
+                real_opt = scratch / "real.txt"
+                real_opt.write_text("VR\n", encoding="utf-8")
+                link_opt = scratch / "link.txt"
+                link_opt.symlink_to(real_opt)
+                assert read_steam_handoff_option(link_opt) is None
+
+            # 2. Inherited EDUP_LINUX_STEAM_HANDOFF is stripped; explicit injection works for native & Flatpak.
+            env = {"STEAM_DIR": str(steam), "PATH": str(root / "empty-bin"),
+                   STEAM_HANDOFF_ENV: "C:\\stale\\launch.txt"}
+            cmd, proc_env, _ = build_plan(parse_argv(["--store", "steam"]), script=script, home=home, environ=env)
+            assert STEAM_HANDOFF_ENV not in proc_env
+            cmd_inj, env_inj = inject_steam_handoff_env(cmd, proc_env, r"C:\handoff\launch.txt")
+            assert cmd_inj == cmd and env_inj[STEAM_HANDOFF_ENV] == r"C:\handoff\launch.txt"
+            fp_cmd = ["/usr/bin/flatpak", "run", "--user", "--arch=x86_64", "--branch=stable",
+                      "--env=SteamAppId=359320", "com.valvesoftware.Steam", "runinprefix", str(exe)]
+            fp_out, fp_env = inject_steam_handoff_env(
+                fp_cmd, {"HOME": str(home)}, r"C:\handoff\launch.txt", flatpak_id="com.valvesoftware.Steam")
+            assert "--env=EDUP_LINUX_STEAM_HANDOFF=C:\\handoff\\launch.txt" in fp_out
+            assert fp_out.index("--env=EDUP_LINUX_STEAM_HANDOFF=C:\\handoff\\launch.txt") < fp_out.index(
+                "com.valvesoftware.Steam")
+            assert STEAM_HANDOFF_ENV not in fp_env
+
+            # 3. --dry-run creates nothing even when can_handoff_steam is True.
+            before = set(root.rglob("*"))
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                assert run(parse_argv(["--store", "steam", "--dry-run"]), script=script, home=home, environ=env,
+                           launch=lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("dry-run launched")),
+                           platform="linux", geteuid=lambda: 1000,
+                           steam_can_handoff=lambda *_a, **_kw: True) == 0
+            assert set(root.rglob("*")) == before, "steam handoff --dry-run must write nothing"
+
+            # 4. End-to-end run(): VR and Flat handoff order (wait_wineserver -> steam_submit) + cleanup.
+            def host_path_from_win(win_path):
+                assert win_path.startswith("C:\\")
+                return drive_c / Path(*win_path[3:].split("\\"))
+
+            for token in ("VR", "option1"):
+                events = []
+                seen_handoff = []
+
+                def fake_launch(command, *, env, check):
+                    win_path = env.get(STEAM_HANDOFF_ENV)
+                    assert win_path and win_path.endswith("\\" + STEAM_HANDOFF_FILENAME)
+                    host_file = host_path_from_win(win_path)
+                    assert host_file.parent.parent == drive_c
+                    host_file.write_text(token + "\n", encoding="utf-8")
+                    seen_handoff.append(host_file.parent)
+                    events.append("launch")
+                    return subprocess.CompletedProcess(command, 0)
+
+                def fake_wait(ctx, _env):
+                    assert ctx["compatdata"] == compat
+                    events.append("wineserver")
+
+                def fake_submit(uri, _ctx, _env):
+                    events.append(("submit", uri))
+                    return True
+
+                rc = run(parse_argv(["--store", "steam"]), script=script, home=home, environ=env,
+                         launch=fake_launch, platform="linux", geteuid=lambda: 1000,
+                         steam_can_handoff=lambda *_a, **_kw: True,
+                         wait_wineserver=fake_wait, steam_submit=fake_submit)
+                assert rc == 0
+                assert events == ["launch", "wineserver", ("submit", f"steam://launch/{APP_ID}/{token}")]
+                assert not seen_handoff[0].exists(), "temporary handoff directory must be cleaned up"
+
+            # 5. Normal close without writing handoff file does not wait or invoke Steam.
+            events = []
+            rc = run(parse_argv(["--store", "steam"]), script=script, home=home, environ=env,
+                     launch=lambda cmd, **kw: (events.append("launch"), subprocess.CompletedProcess(cmd, 0))[1],
+                     platform="linux", geteuid=lambda: 1000,
+                     steam_can_handoff=lambda *_a, **_kw: True,
+                     wait_wineserver=lambda *_a, **_kw: events.append("wineserver"),
+                     steam_submit=lambda *_a, **_kw: (events.append("submit"), True)[1])
+            assert rc == 0 and events == ["launch"]
+            assert not list(drive_c.glob(".edup-steam-handoff-*"))
+
+            # 6. Non-zero launcher exit ignores any handoff file written before failing.
+            events = []
+
+            def failing_launch(cmd, *, env, check):
+                host_path_from_win(env[STEAM_HANDOFF_ENV]).write_text("VR\n", encoding="utf-8")
+                events.append("launch")
+                return subprocess.CompletedProcess(cmd, 1)
+
+            rc = run(parse_argv(["--store", "steam"]), script=script, home=home, environ=env,
+                     launch=failing_launch, platform="linux", geteuid=lambda: 1000,
+                     steam_can_handoff=lambda *_a, **_kw: True,
+                     wait_wineserver=lambda *_a, **_kw: events.append("wineserver"),
+                     steam_submit=lambda *_a, **_kw: (events.append("submit"), True)[1])
+            assert rc == 1 and events == ["launch"]
+            assert not list(drive_c.glob(".edup-steam-handoff-*"))
+
+            # 7. Host Steam submission failure raises ValueError instead of failing silently.
+            def write_vr_launch(cmd, *, env, check):
+                host_path_from_win(env[STEAM_HANDOFF_ENV]).write_text("VR\n", encoding="utf-8")
+                return subprocess.CompletedProcess(cmd, 0)
+
+            try:
+                run(parse_argv(["--store", "steam"]), script=script, home=home, environ=env,
+                    launch=write_vr_launch, platform="linux", geteuid=lambda: 1000,
+                    steam_can_handoff=lambda *_a, **_kw: True,
+                    wait_wineserver=lambda *_a, **_kw: None,
+                    steam_submit=lambda *_a, **_kw: False)
+                raise AssertionError("failed Steam handoff submission must raise")
+            except ValueError as exc:
+                assert "Steam" in str(exc)
+            assert not list(drive_c.glob(".edup-steam-handoff-*"))
+
+            # 8. can_handoff_steam == False arms nothing and creates no temp dir.
+            def no_handoff_launch(cmd, *, env, check):
+                assert STEAM_HANDOFF_ENV not in env
+                assert not list(drive_c.glob(".edup-steam-handoff-*"))
+                return subprocess.CompletedProcess(cmd, 0)
+
+            assert run(parse_argv(["--store", "steam"]), script=script, home=home, environ=env,
+                       launch=no_handoff_launch, platform="linux", geteuid=lambda: 1000,
+                       steam_can_handoff=lambda *_a, **_kw: False) == 0
+
+            # 9. submit_steam_launch & wait_for_prefix_wineserver unit checks (native + Flatpak).
+            remote = steam / "ubuntu12_32/steam-runtime/amd64/usr/bin/steam-runtime-steam-remote"
+            remote.parent.mkdir(parents=True)
+            remote.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            remote.chmod(0o700)
+            steam_sh = steam / "steam.sh"
+            steam_sh.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            steam_sh.chmod(0o700)
+            native_ctx = {"steam_root": steam, "compatdata": compat, "proton": proton / "proton",
+                          "host_proton": proton / "proton", "sandbox_proton": proton / "proton",
+                          "flatpak_run": None, "flatpak_id": None}
+            assert can_handoff_steam(native_ctx, {"PATH": str(root / "empty-bin")})
+
+            # Native: prefers steam-runtime-steam-remote when Steam is running.
+            ran = []
+            assert submit_steam_launch(
+                "steam://launch/359320/VR", native_ctx, {"PATH": str(root / "empty-bin")},
+                run_cmd=lambda cmd, **kw: (ran.append(cmd), subprocess.CompletedProcess(cmd, 0))[1],
+                popen=lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("should not fall back")),
+            )
+            assert ran == [[str(remote), "steam://launch/359320/VR"]]
+
+            # Native: when remote fails (Steam not running), falls back to steam.sh detached.
+            spawned = []
+
+            class FakeProc:
+                def __init__(self, rc=None):
+                    self._rc = rc
+
+                def wait(self, timeout=None):
+                    if self._rc is None:
+                        raise subprocess.TimeoutExpired("steam", timeout)
+                    return self._rc
+
+            assert submit_steam_launch(
+                "steam://launch/359320/option1", native_ctx, {"PATH": str(root / "empty-bin")},
+                run_cmd=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1),
+                popen=lambda cmd, **kw: (spawned.append(cmd), FakeProc(None))[1],
+            )
+            assert spawned == [[str(steam_sh), "steam://launch/359320/option1"]]
+
+            # Native: non-zero detached exit returns False.
+            assert not submit_steam_launch(
+                "steam://launch/359320/VR", native_ctx, {"PATH": str(root / "empty-bin")},
+                run_cmd=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1),
+                popen=lambda cmd, **kw: FakeProc(1),
+            )
+
+            # Native: xdg-open fallback only fires when xdg-mime reports a Steam .desktop handler
+            # (never a browser or unrelated app).
+            tools_bin = root / "desktop-bin"
+            tools_bin.mkdir()
+            for name in ("xdg-mime", "xdg-open"):
+                stub_name = name + (".cmd" if os.name == "nt" else "")
+                stub = tools_bin / stub_name
+                stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                stub.chmod(0o700)
+            desktop_env = {"PATH": str(tools_bin)}
+            assert has_steam_uri_handler(
+                desktop_env,
+                run_cmd=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout="steam.desktop\n"),
+            )
+            assert not has_steam_uri_handler(
+                desktop_env,
+                run_cmd=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout="firefox.desktop\n"),
+            )
+            no_sh_ctx = dict(native_ctx, steam_root=root / "bare-steam")
+            (root / "bare-steam").mkdir()
+            xdg_spawned = []
+            assert submit_steam_launch(
+                "steam://launch/359320/VR", no_sh_ctx, desktop_env,
+                run_cmd=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout="steam.desktop\n"),
+                popen=lambda cmd, **kw: (xdg_spawned.append(cmd), FakeProc(0))[1],
+            )
+            assert len(xdg_spawned) == 1 and xdg_spawned[0][1] == "steam://launch/359320/VR"
+            assert not submit_steam_launch(
+                "steam://launch/359320/VR", no_sh_ctx, desktop_env,
+                run_cmd=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout="firefox.desktop\n"),
+                popen=lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("must not invoke browser handler")),
+            )
+
+            # Flatpak Steam: invokes flatpak run ... com.valvesoftware.Steam <uri>.
+            fp_ctx = {"steam_root": steam, "compatdata": compat, "proton": Path("/app/Proton/proton"),
+                      "host_proton": proton / "proton", "sandbox_proton": Path("/app/Proton/proton"),
+                      "flatpak_run": ["/usr/bin/flatpak", "run", "--user", "--arch=x86_64", "--branch=stable"],
+                      "flatpak_id": "com.valvesoftware.Steam"}
+            fp_spawned = []
+            assert submit_steam_launch(
+                "steam://launch/359320/VR", fp_ctx, {"PATH": str(root / "empty-bin")},
+                popen=lambda cmd, **kw: (fp_spawned.append(cmd), FakeProc(0))[1],
+            )
+            assert fp_spawned == [[
+                "/usr/bin/flatpak", "run", "--user", "--arch=x86_64", "--branch=stable",
+                "com.valvesoftware.Steam", "steam://launch/359320/VR",
+            ]]
+
+            # wait_for_prefix_wineserver: invokes wineserver -w for native and Flatpak Steam.
+            ws_calls = []
+            wait_for_prefix_wineserver(
+                native_ctx, {"PATH": str(root / "empty-bin")},
+                run_cmd=lambda cmd, **kw: (ws_calls.append((cmd, kw["env"]["WINEPREFIX"])),
+                                           subprocess.CompletedProcess(cmd, 0))[1],
+            )
+            assert ws_calls == [([str(ws_bin), "-w"], str(compat / "pfx"))]
+            fp_ws_calls = []
+            wait_for_prefix_wineserver(
+                fp_ctx, {"PATH": str(root / "empty-bin")},
+                run_cmd=lambda cmd, **kw: (fp_ws_calls.append(cmd), subprocess.CompletedProcess(cmd, 0))[1],
+            )
+            assert fp_ws_calls == [[
+                "/usr/bin/flatpak", "run", "--user", "--arch=x86_64", "--branch=stable",
+                "--filesystem=" + str(compat), "--env=WINEPREFIX=" + str(compat / "pfx"),
+                "--command=/app/Proton/files/bin/wineserver", "com.valvesoftware.Steam", "-w",
+            ]]
+        finally:
+            globals()["windows_path"] = original_windows_path
+
+
 def self_test():
     import io
     from contextlib import redirect_stderr, redirect_stdout
@@ -2808,6 +3375,7 @@ def self_test():
     epic_self_test()
     preview_self_test()
     steam_context_self_test()
+    steam_handoff_self_test()
     # Hybrid-GPU hint self-test (use portable directory names so Windows self-tests work too).
     with TemporaryDirectory() as tmp:
         pci = Path(tmp)

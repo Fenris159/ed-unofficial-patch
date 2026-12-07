@@ -42,6 +42,10 @@ struct LaunchRoute {
 };
 
 inline constexpr const wchar_t* kSteamAppId = L"359320";
+// Set by tools/install_proton.py to a per-run file inside the Steam Proton prefix so Play
+// can record the requested Steam launch option ("VR" or "option1") and close ED-UP before
+// Steam invokes proton waitforexitandrun (which blocks on wineserver -w).
+inline constexpr const wchar_t* kLinuxSteamHandoffEnv = L"EDUP_LINUX_STEAM_HANDOFF";
 // Elite Dangerous on the Epic catalog. The launch address is the sandbox, the
 // catalog item and the artifact, the same kind of fixed identity as Steam's app
 // id. The artifact alone is the old form of that address.
@@ -101,8 +105,19 @@ struct RouteOps {
     bool underWine = false;  // Steam's URI must reach the native client, not Proton's restart event.
     // True when openUri spawns a wrapped executable (e.g. Steam %command%) that already receives /vr or /novr.
     bool wrappedCarriesMode = false;
+    // Per-run host-wrapper handoff file (kLinuxSteamHandoffEnv). Non-empty under Wine when launched
+    // through tools/install_proton.py for a Steam install.
+    std::wstring steamHandoffPath;
 };
 RouteOps realRouteOps();
+
+// Returns the Linux Steam host-handoff path from kLinuxSteamHandoffEnv when running under Wine,
+// else empty.
+std::wstring linuxSteamHandoffPath();
+
+// Atomically writes an allowlisted Steam launch option ("VR" or "option1") to `handoffPath`
+// for the Linux host wrapper to deliver after ED-UP exits and wineserver shuts down.
+bool writeSteamHandoffOption(const std::wstring& handoffPath, const std::wstring& option, std::string* error);
 
 // The sentence for a start refused because the launcher is elevated. Direct launch says the same.
 const char* elevatedRefusal();

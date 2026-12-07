@@ -327,6 +327,7 @@ RouteOps headlessRouteOps(const std::vector<std::wstring>& wrapped, bool vr) {
     if (wrapped.empty()) return ops;
     const std::wstring wrappedExe = wrapped.front();
     ops.wrappedCarriesMode = true;
+    ops.steamHandoffPath.clear();
     if (!fileExists(wrappedExe)) {
         ops.openUri = [](const std::wstring&) { return false; };
         return ops;
@@ -476,8 +477,8 @@ int headlessPlay(const AppArgs& args, Output& out) {
         show();
         finished = closeRequested || !session.playing();
     }
-    // Elite started (and is either still running, or the wait was ended by --close-after-start): 0. Otherwise 1.
-    return session.gameStarted() ? 0 : 1;
+    // Elite started (or handed off cleanly to the Linux Steam wrapper): 0. Otherwise 1.
+    return (session.gameStarted() || session.steamHandoffDone()) ? 0 : 1;
 }
 
 }  // namespace
