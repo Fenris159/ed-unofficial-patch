@@ -123,9 +123,38 @@ LaunchRoute routeFor(const std::wstring& source, const std::wstring& gameDir, bo
     return route;
 }
 
+std::wstring linuxSteamHandoffPath() {
+    if (!runningUnderWine()) return {};
+    const DWORD need = GetEnvironmentVariableW(kLinuxSteamHandoffEnv, nullptr, 0);
+    if (need <= 1 || need > 32768) return {};
+    std::wstring value(need, L'\0');
+    const DWORD got = GetEnvironmentVariableW(kLinuxSteamHandoffEnv, value.data(), need);
+    if (got == 0 || got >= need) return {};
+    value.resize(got);
+    return value;
+}
+
+bool writeSteamHandoffOption(const std::wstring& handoffPath, const std::wstring& option, std::string* error) {
+    auto fail = [&](const std::string& text) {
+        if (error) *error = text;
+        return false;
+    };
+    if (handoffPath.empty()) return fail("The Linux Steam launch handoff path is missing.");
+    if (option != L"VR" && option != L"option1") return fail("Unsupported Steam launch option.");
+    const std::string bytes = narrowUtf8(option) + "\n";
+    std::wstring writeError;
+    if (!edvr::writeFileAtomic(handoffPath, bytes, &writeError)) {
+        return fail(writeError.empty()
+                        ? "Could not write the Linux Steam launch handoff request."
+                        : "Could not write the Linux Steam launch handoff request: " + narrowUtf8(writeError));
+    }
+    return true;
+}
+
 RouteOps realRouteOps() {
     RouteOps ops;
     ops.underWine = runningUnderWine();
+    if (ops.underWine) ops.steamHandoffPath = linuxSteamHandoffPath();
     ops.openUri = [](const std::wstring& uri) {
         return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", uri.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
     };

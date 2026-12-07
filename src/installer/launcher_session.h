@@ -232,6 +232,8 @@ public:
     void retryEdhmOptInDownload();
     // True once the game has been seen running (or the direct start gave a process), for the run's exit code.
     bool gameStarted() const { return gameStarted_; }
+    // True once Play handed off a Steam launch to the Linux host wrapper and asked the window to close.
+    bool steamHandoffDone() const { return steamHandoffDone_; }
 
     // The elevated apply, waited for on a worker. `done` runs on the window's thread.
     void beginElevatedApply(const PlanFile& plan, const ElevatedRunner& runner,
@@ -302,6 +304,7 @@ private:
     bool edhmOptInDownloadFailed_ = false;
     std::string edhmWarning_;
     bool gameStarted_ = false;
+    bool steamHandoffDone_ = false;
     edvr::VrHeadsetMode vrStereoMode_ = edvr::VrHeadsetMode::NotSet;
     std::string language_;
     std::string theme_;

@@ -77,8 +77,9 @@ The launcher window installs, updates, repairs and uninstalls ED-UP for the
 selected Elite folder, and its Save logs button writes the log zip to your
 Downloads folder, or to your home folder when Downloads is missing.
 
-Play starts Elite through Steam. Starting Elite directly, without Steam, is not
-offered on Linux yet.
+Play closes ED-UP to release Elite's shared Proton prefix and then starts Elite
+through Steam (under Protontricks, close ED-UP if Steam is waiting on the
+prefix). Starting Elite directly, without Steam, is not offered on Linux yet.
 
 Epic copies
 

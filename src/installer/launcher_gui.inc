@@ -64,6 +64,7 @@ constexpr int kLaunchOptWithDirectY = kLaunchDirectY + 30;
 constexpr int kLaunchOptNoDirectY = kLaunchDividerY + 12;
 constexpr int kLaunchBottomWithDirect = kLaunchOptWithDirectY + 42;
 constexpr int kLaunchBottomNoDirect = kLaunchOptNoDirectY + 42;
+constexpr int kLaunchBottomNoOptions = kLaunchDividerY + 2;
 constexpr int kPlayBannerH = 46;
 constexpr int kVrCardH = 96;
 constexpr int kPresetFirstRowY = kContentTop + 33;
@@ -156,6 +157,7 @@ struct LauncherGui {
     bool         lastAvailable = false;
     bool         lastPlayBanner = false;
     bool         lastShowDirect = false;
+    int          lastLaunchBottom = kLaunchBottomWithDirect;
     std::wstring lastUpdateLabel;
     std::wstring lastInstallLabel;
     std::wstring lastDirectLabel;
@@ -656,7 +658,7 @@ void updateLauncherControls() {
     // Play route and options (shown on Screen::Play).
     lg.playCaption.clear();
     bool showDirect = false, showSteamFrontier = false, showVrMode = false,
-         playEnabled = false, sharedSteamPrefix = false;
+         playEnabled = false, sharedSteamPrefix = false, hostSteamHandoff = false;
     const bool hasVr = launcherModeAvailable("vr");
     const bool hasFlat = launcherModeAvailable("flat");
     const bool selectedVr = launcherSelectedMode() == "vr";
@@ -674,6 +676,7 @@ void updateLauncherControls() {
         showDirect = (route.kind == RouteKind::Steam || frontierStore || epic) && lg.session->directLaunchOffered();
         const bool directOn = showDirect && lg.session->directLaunch();
         sharedSteamPrefix = runningUnderWine() && route.kind == RouteKind::Steam;
+        hostSteamHandoff = sharedSteamPrefix && !linuxSteamHandoffPath().empty();
         showSteamFrontier = route.kind == RouteKind::Steam && directOn;
         directLabel = epic ? tr(L"Skip the Epic launcher") : tr(L"Start Elite directly (no Frontier launcher)");
         if (route.kind != RouteKind::None) {
@@ -689,6 +692,8 @@ void updateLauncherControls() {
                                  : bothModes ? tr(L"Starts EDLaunch with the mode you pick, then closes it when Elite exits.")
                                  : hasVr ? tr(L"Starts EDLaunch in VR, then closes it when Elite exits.")
                                          : tr(L"Starts EDLaunch in flat, then closes it when Elite exits.");
+            } else if (hostSteamHandoff) {
+                lg.playCaption = tr(L"Closes ED-UP to release the Proton prefix, then starts Elite through Steam.");
             } else if (sharedSteamPrefix) {
                 lg.playCaption = tr(L"Requests the selected mode in Steam. If Proton waits, close ED-UP.");
             } else {
@@ -708,13 +713,15 @@ void updateLauncherControls() {
         SetWindowTextW(lg.direct, directLabel);
     }
 
-    lg.launchBottom = showDirect ? kLaunchBottomWithDirect : kLaunchBottomNoDirect;
+    const bool showCloseAfter = !hostSteamHandoff;
+    lg.launchBottom = showDirect ? kLaunchBottomWithDirect
+                                 : (showCloseAfter ? kLaunchBottomNoDirect : kLaunchBottomNoOptions);
 
     // Re-measure and move controls only when screen, scale, labels or card height actually changed,
     // avoiding repeated GetDC/textWidth/MoveWindow work on every download progress tick (#198).
     const bool needRelayout = lg.layoutDirty || lg.lastLayoutScreen != g.screen || lg.lastLayoutDpi != g.dpi ||
                               lg.lastAvailable != available || lg.lastPlayBanner != lg.playBannerShown ||
-                              lg.lastShowDirect != showDirect ||
+                              lg.lastShowDirect != showDirect || lg.lastLaunchBottom != lg.launchBottom ||
                               lg.lastUpdateLabel != updateLabel;
     if (needRelayout) {
         lg.layoutDirty = false;
@@ -723,6 +730,7 @@ void updateLauncherControls() {
         lg.lastAvailable = available;
         lg.lastPlayBanner = lg.playBannerShown;
         lg.lastShowDirect = showDirect;
+        lg.lastLaunchBottom = lg.launchBottom;
         lg.lastUpdateLabel = updateLabel;
 
         const int innerLeft = kMargin + kCardPad;
@@ -810,7 +818,7 @@ void updateLauncherControls() {
     EnableWindow(lg.direct, !lg.session->playing() && !busy);
     if (ui::checkboxChecked(lg.direct) != lg.session->directLaunch()) ui::toggleCheckbox(lg.direct);
 
-    ShowWindow(lg.closeAfter, onPlay ? SW_SHOW : SW_HIDE);
+    ShowWindow(lg.closeAfter, onPlay && showCloseAfter ? SW_SHOW : SW_HIDE);
     EnableWindow(lg.closeAfter, !busy);
     if (ui::checkboxChecked(lg.closeAfter) != lg.session->closeAfterStartSetting()) ui::toggleCheckbox(lg.closeAfter);
 
@@ -1131,9 +1139,11 @@ void paintLauncherPlay(HDC dc) {
                     dp(kLaunchTop + 28)};
     ui::drawText(dc, tr(L"Launch Mode"), launchHead, f.heading, t.text, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
 
-    RECT divider{dp(kMargin + kCardPad), dp(kLaunchDividerY), dp(g.layoutWidth - kMargin - kCardPad),
-                 dp(kLaunchDividerY) + 1};
-    ui::fillRect(dc, divider, t.cardBorder);
+    if (lg.launchBottom > kLaunchBottomNoOptions) {
+        RECT divider{dp(kMargin + kCardPad), dp(kLaunchDividerY), dp(g.layoutWidth - kMargin - kCardPad),
+                     dp(kLaunchDividerY) + 1};
+        ui::fillRect(dc, divider, t.cardBorder);
+    }
 
     if (!lg.session) return;
 

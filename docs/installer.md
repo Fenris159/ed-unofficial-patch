@@ -740,18 +740,29 @@ prevents Windows-side discovery from recognizing the folder again.
 
 Under Wine and Proton, **Play** requests `steam://launch/359320/VR` with **VR**
 selected and `steam://launch/359320/option1` with **FLAT** selected. Elite's Steam launch
-configuration maps those options to `/VR` and `/novr` respectively.
-[Proton's Steam helper](https://github.com/ValveSoftware/Proton/blob/proton_11.0/steam_helper/steam.c)
-forwards those addresses to Steam and treats bare `launch` and `rungameid`
-addresses for its own app as restart requests. Steam applies the game's launch
-options, including any user-configured wrapper. ED-UP continues to write the
-selected stereo setting to Elite's `Settings.xml`.
+configuration maps those options to `/VR` and `/novr` respectively. Steam launches
+Proton games with `proton waitforexitandrun`, which runs `wineserver -w` on the
+game's prefix (`compatdata/359320/pfx`) before starting `EDLaunch.exe`, so Steam
+cannot start Elite while `ed-up-launcher.exe` still holds that prefix open.
 
-The shell accepting the Steam address only means the request was submitted.
-ED-UP keeps its window open until it sees Elite start. If Steam is waiting on
-the shared Proton prefix, close ED-UP to release it. If Elite still does not
-start, open it from Steam. When Frontier Launcher appears first, press **Play**
-on the desktop running Steam.
+When started through `tools/install_proton.py` (used by the `.deb`, `.flatpak`,
+and portable Linux packages) and a host Steam launcher is available, the wrapper
+creates a private per-run directory under `pfx/drive_c` and passes its request
+file in `EDUP_LINUX_STEAM_HANDOFF`. After updating Elite's `Settings.xml` and
+activating the chosen settings preset, **Play** writes `VR` or `option1` to that
+file and closes `ed-up-launcher.exe` immediately. The wrapper then waits (bounded)
+for `wineserver -w` so the prefix is free and delivers `steam://launch/359320/<option>`
+on the host (via `steam-runtime-steam-remote`, a registered Steam URI handler,
+`steam` / `steam.sh`, or `flatpak run com.valvesoftware.Steam`), reporting an error
+if submission fails. Steam applies the game's launch options, including any
+user-configured wrapper.
+
+When `ed-up-launcher.exe` is invoked directly under Wine or Proton without
+`EDUP_LINUX_STEAM_HANDOFF`, it falls back to opening `steam://launch/359320/VR`
+or `/option1` via [Proton's Steam helper](https://github.com/ValveSoftware/Proton/blob/proton_11.0/steam_helper/steam.c)
+and keeps its window open rather than closing on an unconfirmed shell call; close
+ED-UP to release the prefix so Steam can start Elite. When Frontier Launcher
+appears first, press **Play** on the desktop running Steam.
 
 The Steam wrapper sets `PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES=1` when it
 finds a Pressure Vessel runtime and the variable is unset. This includes

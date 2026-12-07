@@ -3334,6 +3334,31 @@ void testRoute() {
     const RouteOps real = realRouteOps();
     check(real.openUri && real.spawn, "the real ops exist (and are not called by this rig)");
     check(real.underWine == runningUnderWine(), "the real route ops use the host's Wine detection");
+
+    // Linux Steam host-handoff writer & env lookup.
+    {
+        const std::wstring handoffDir = fresh("route-handoff");
+        const std::wstring vrFile = P(handoffDir, L"vr.txt");
+        const std::wstring flatFile = P(handoffDir, L"flat.txt");
+        check(writeSteamHandoffOption(vrFile, L"VR", &err) && readAll(vrFile) == "VR\n",
+              "writeSteamHandoffOption writes VR token: " + err);
+        check(writeSteamHandoffOption(flatFile, L"option1", &err) && readAll(flatFile) == "option1\n",
+              "writeSteamHandoffOption writes option1 token: " + err);
+        check(!writeSteamHandoffOption(L"", L"VR", &err) && !err.empty(),
+              "writeSteamHandoffOption rejects an empty path");
+        check(!writeSteamHandoffOption(vrFile, L"steam://launch/359320/VR", &err) && !err.empty(),
+              "writeSteamHandoffOption rejects non-allowlisted options");
+        check(!writeSteamHandoffOption(P(handoffDir, L"missing\\launch.txt"), L"VR", &err) && !err.empty(),
+              "writeSteamHandoffOption fails when the parent directory does not exist");
+        ScopedEnvironmentVariable envHandoff(kLinuxSteamHandoffEnv, vrFile);
+        if (!runningUnderWine()) {
+            check(linuxSteamHandoffPath().empty() && realRouteOps().steamHandoffPath.empty(),
+                  "native Windows ignores EDUP_LINUX_STEAM_HANDOFF");
+        } else {
+            check(linuxSteamHandoffPath() == vrFile && realRouteOps().steamHandoffPath == vrFile,
+                  "Wine reads EDUP_LINUX_STEAM_HANDOFF");
+        }
+    }
 }
 
 struct Events {
@@ -3596,6 +3621,134 @@ void testSession() {
                       !fileExists(activePresetAppliedPath(base, "vr")),
                   "a failed Steam handoff restores the live settings and removes the unused snapshot and markers");
         }
+    }
+
+    // Linux Steam host handoff: when EDUP_LINUX_STEAM_HANDOFF is set under Wine, Play writes the
+    // requested Steam launch option and closes ED-UP immediately (even with close_after_start off)
+    // so the shared prefix's wineserver exits before Steam invokes proton waitforexitandrun.
+    {
+        const std::wstring base = fresh("sess-wine-steam-host-handoff");
+        const std::wstring live = settingsPathFor(base, "vr");
+        const char* selected = "[fix]\nsun_glare = vivid\n";
+        const char* original = "[fix]\nsun_glare = stock\n";
+        SettingsModel settings;
+        check(writeAll(live, selected) && settings.load(base) && settings.savePreset(L"Travel") &&
+                  writeAll(live, original),
+              "save a VR preset for Linux Steam host handoff");
+        ScriptedHttp http;
+        Ui ui;
+        SessionEnv env = envFor(&ui, &http, base, true, P(base, L"self.exe"));
+        bool preparedXml = false, restoredXml = false;
+        env.prepareLaunchMode = [&](bool vr, edvr::VrHeadsetMode, std::string*) {
+            preparedXml = vr;
+            return true;
+        };
+        env.restoreLaunchMode = [&]() { restoredXml = true; };
+        LauncherSession session(env);
+        session.setCloseAfterStart(false);  // must still close to release the shared Proton prefix
+
+        const std::wstring handoffFile = P(base, L"handoff-vr.txt");
+        bool openUriCalled = false;
+        RouteOps ops;
+        ops.underWine = true;
+        ops.steamHandoffPath = handoffFile;
+        ops.openUri = [&](const std::wstring&) {
+            openUriCalled = true;
+            return true;
+        };
+        const WatchNames missing{L"ed_up_absent_game.exe", L"ed_up_absent_frontier.exe"};
+        const WatchTiming timing{10, 60, 10};
+        const auto activate = [&](std::string*, std::function<void(bool)>* finish) {
+            return settings.load(base, "vr", {}, L"Travel") && settings.activatePreset(finish);
+        };
+        session.beginPlay(L"Steam", base, true, false, ops, missing, timing, {}, activate);
+        check(!openUriCalled && preparedXml && !restoredXml,
+              "host Steam handoff prepares Settings.xml without calling openUri inside the locked prefix");
+        check(readAll(handoffFile) == "VR\n" && readAll(live) == selected,
+              "host Steam handoff writes VR token and commits the selected preset");
+        check(ui.closed == 1 && session.steamHandoffDone() && session.playing() && !session.gameStarted(),
+              "host Steam handoff requests window close even when close_after_start is off");
+
+        // Headless flat launch through the Linux wrapper also hands off cleanly with option1.
+        Ui headlessUi;
+        LauncherSession headlessSession(envFor(&headlessUi, &http, base, true, P(base, L"self.exe")));
+        GameInstall game;
+        game.dir = base;
+        game.source = L"Steam";
+        const std::wstring flatHandoff = P(base, L"handoff-flat.txt");
+        RouteOps flatOps = ops;
+        flatOps.steamHandoffPath = flatHandoff;
+        beginHeadlessPlay(headlessSession, game, false, flatOps, missing, timing);
+        check(!openUriCalled && readAll(flatHandoff) == "option1\n" && headlessUi.closed == 1 &&
+                  headlessSession.steamHandoffDone(),
+              "headless flat under Wine writes option1 to the host handoff file and closes cleanly");
+
+        // Wrapped %command% mode never uses the host handoff file even if steamHandoffPath is populated.
+        Ui wrappedUi;
+        LauncherSession wrappedSession(envFor(&wrappedUi, &http, base, true, P(base, L"self.exe")));
+        const std::wstring wrappedHandoff = P(base, L"handoff-wrapped.txt");
+        RouteOps wrappedOps = ops;
+        wrappedOps.wrappedCarriesMode = true;
+        wrappedOps.steamHandoffPath = wrappedHandoff;
+        bool wrappedOpened = false;
+        wrappedOps.openUri = [&](const std::wstring&) {
+            wrappedOpened = true;
+            return true;
+        };
+        wrappedSession.beginPlay(L"Steam", base, true, false, wrappedOps, missing, timing);
+        check(wrappedOpened && !fileExists(wrappedHandoff) && !wrappedSession.steamHandoffDone(),
+              "wrapped %command% skips host Steam handoff and spawns the wrapped executable");
+        check(wrappedUi.pump([&]() { return !wrappedSession.playing(); }, 2000),
+              "wrapped %command% watcher finishes cleanly");
+
+        // Write failure rolls back Settings.xml and the preset, and keeps ED-UP open.
+        const std::wstring failBase = fresh("sess-wine-steam-handoff-fail");
+        const std::wstring failLive = settingsPathFor(failBase, "vr");
+        SettingsModel failSettings;
+        check(writeAll(failLive, selected) && failSettings.load(failBase) && failSettings.savePreset(L"Travel") &&
+                  writeAll(failLive, original),
+              "seed preset for failed handoff write test");
+        Ui failUi;
+        SessionEnv failEnv = envFor(&failUi, &http, failBase, true, P(failBase, L"self.exe"));
+        bool failRestoredXml = false;
+        failEnv.prepareLaunchMode = [](bool, edvr::VrHeadsetMode, std::string*) { return true; };
+        failEnv.restoreLaunchMode = [&]() { failRestoredXml = true; };
+        LauncherSession failSession(failEnv);
+        RouteOps failOps;
+        failOps.underWine = true;
+        failOps.steamHandoffPath = P(failBase, L"nonexistent-dir\\launch.txt");
+        failOps.openUri = [&](const std::wstring&) {
+            openUriCalled = true;
+            return true;
+        };
+        const auto failActivate = [&](std::string*, std::function<void(bool)>* finish) {
+            return failSettings.load(failBase, "vr", {}, L"Travel") && failSettings.activatePreset(finish);
+        };
+        failSession.beginPlay(L"Steam", failBase, true, false, failOps, missing, timing, {}, failActivate);
+        check(!openUriCalled && failRestoredXml && failUi.closed == 0 && !failSession.playing() &&
+                  !failSession.steamHandoffDone() && readAll(failLive) == original &&
+                  !fileExists(savedDefaultPath(failBase, "vr")) &&
+                  !fileExists(activePresetNamePath(failBase, "vr")) &&
+                  !fileExists(activePresetAppliedPath(failBase, "vr")),
+              "failed host handoff write rolls back Settings.xml and preset and leaves ED-UP open");
+
+        // Native Windows ignores steamHandoffPath even if populated.
+        Ui winUi;
+        LauncherSession winSession(envFor(&winUi, &http, failBase, true, P(failBase, L"self.exe")));
+        const std::wstring winHandoff = P(failBase, L"handoff-win.txt");
+        std::wstring winUri;
+        RouteOps winOps;
+        winOps.underWine = false;
+        winOps.steamHandoffPath = winHandoff;
+        winOps.openUri = [&](const std::wstring& requested) {
+            winUri = requested;
+            return true;
+        };
+        winSession.beginPlay(L"Steam", failBase, true, false, winOps, missing, timing);
+        check(winUri == L"steam://rungameid/359320" && !fileExists(winHandoff) && !winSession.steamHandoffDone(),
+              "native Windows ignores steamHandoffPath and uses steam://rungameid");
+        check(winUi.pump([&]() { return !winSession.playing(); }, 2000),
+              "native Windows watcher finishes cleanly");
     }
 
     // Headless Flat must not create edup-flat.ini when no named VR preset is active, even if a stale
