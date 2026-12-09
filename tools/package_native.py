@@ -107,7 +107,6 @@ _EDHM_OPT = {"option": "edhm_2dmigoto"}
 #   AMD's FSR 4 loader, upscaler, frame generation and licence   every install; foreign copies are left alone.
 #                    The release requires all four and keeps AMD's own DLL signatures.
 AMD_LOADER, AMD_UPSCALER = "amd_fidelityfx_loader_dx12.dll", "amd_fidelityfx_upscaler_dx12.dll"
-AMD_FRAME_GENERATION = "amd_fidelityfx_framegeneration_dx12.dll"
 AMD_LICENSE = "AMD-FIDELITYFX-LICENSE.txt"
 FILES = (
     PackagedFile("graphics", "d3d11.dll", "core", "game", "d3d11.dll", _EITHER, "chain"),
@@ -130,10 +129,10 @@ FILES = (
                  None, "owned"),
     PackagedFile("xess_fg", "libxess_fg.dll", "xess", "game", "libxess_fg.dll", _FLAT, "owned"),
     PackagedFile("xess_ll", "libxell.dll", "xess", "game", "libxell.dll", _FLAT, "owned"),
-    PackagedFile("fsr4_loader", AMD_LOADER, "fsr4", "game", AMD_LOADER, None, "owned"),
-    PackagedFile("fsr4_upscaler", AMD_UPSCALER, "fsr4", "game", AMD_UPSCALER, None, "owned"),
-    PackagedFile("fsr_fg", AMD_FRAME_GENERATION, "fsr4", "game", AMD_FRAME_GENERATION, None, "owned"),
-    PackagedFile("fsr4_license", AMD_LICENSE, "fsr4", "game", AMD_LICENSE, None, "owned"),
+    PackagedFile("fsr4_loader", "amd_fidelityfx_loader_dx12.dll", "fsr4", "game", "amd_fidelityfx_loader_dx12.dll", None, "owned"),
+    PackagedFile("fsr4_upscaler", "amd_fidelityfx_upscaler_dx12.dll", "fsr4", "game", "amd_fidelityfx_upscaler_dx12.dll", None, "owned"),
+    PackagedFile("fsr_fg", "amd_fidelityfx_framegeneration_dx12.dll", "fsr4", "game", "amd_fidelityfx_framegeneration_dx12.dll", None, "owned"),
+    PackagedFile("fsr4_license", "AMD-FIDELITYFX-LICENSE.txt", "fsr4", "game", "AMD-FIDELITYFX-LICENSE.txt", None, "owned"),
     # Optional tailored 2DMigoto runtime for EDHM (schema 3 only; stripped from ed-up-manifest-v2.json
     # so v0.22.x launchers keep updating). Stored under edhm_2dmigoto/ inside the archive so a manual
     # unzip never overwrites a player's standard d3d11_edhm.dll.
