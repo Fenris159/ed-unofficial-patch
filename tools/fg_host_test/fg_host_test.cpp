@@ -1,5 +1,6 @@
 #include "fg_d3d11_handoff.h"
 #include "fg_frame_sequence.h"
+#include "../../src/common/frame_generation_policy.h"
 
 #include <cstdio>
 #include <cstring>
@@ -20,6 +21,48 @@ void check(bool ok, const char* what) {
     if (ok) return;
     ++failures;
     std::printf("FAIL: %s\n", what);
+}
+
+FgRequest settings(const char* selector, bool legacyOn, int legacyFrames, int multiplier = 0) {
+    return readFrameGeneration(
+        [&](const char*, const char* def) { return std::string(selector ? selector : def); },
+        [&](const char*, bool) { return legacyOn; },
+        [&](const char* key, int def, int lo, int hi) {
+            const int value = std::strcmp(key, "fix.frame_generation_multiplier") == 0 ? multiplier : legacyFrames;
+            return value ? std::clamp(value, lo, hi) : def;
+        });
+}
+
+void testBackendSelection() {
+    const FgCandidates xessOnly{true, false, false};
+    const FgCandidates all{true, true, true};
+    const FgRequest legacy = settings(nullptr, true, 3, 2);
+    check(legacy.legacy && legacy.generatedFrames == 3 && selectFrameGeneration(legacy, all) == FgChoice::Xess,
+          "absent selector preserves the legacy XeSS choice and its three generated frames");
+    check(selectFrameGeneration(settings(nullptr, false, 2), all) == FgChoice::Off,
+          "absent selector and legacy Off never start a runtime");
+    check(selectFrameGeneration(settings("off", true, 3), all) == FgChoice::Off,
+          "explicit Off wins over an enabled legacy XeSS setting");
+    check(selectFrameGeneration(settings("", true, 3), all) == FgChoice::Off,
+          "a present empty selector does not reactivate the legacy setting");
+    const FgRequest dlss = settings("DLSS", true, 3);
+    check(!dlss.legacy && dlss.generatedFrames == 1 && selectFrameGeneration(dlss, all) == FgChoice::Dlss,
+          "explicit DLSS defaults to two total frames and ignores the legacy multiplier");
+    check(selectFrameGeneration(dlss, xessOnly) == FgChoice::Off,
+          "unsupported explicit DLSS leaves the game on plain presentation");
+    check(selectFrameGeneration(settings("fsr", true, 1), xessOnly) == FgChoice::Off,
+          "explicit FSR stays unavailable until its backend is linked");
+    const FgRequest automatic = settings("auto", false, 1, 4);
+    check(automatic.generatedFrames == 3 && selectFrameGeneration(automatic, all) == FgChoice::Dlss,
+          "Auto requests three generated frames and prefers supported DLSS");
+    check(selectFrameGeneration(automatic, {true, false, true}) == FgChoice::Fsr &&
+              selectFrameGeneration(automatic, xessOnly) == FgChoice::Xess,
+          "Auto tries an available vendor backend before XeSS");
+    check(!keepFrameGeneration(dlss, FgChoice::Xess) && keepFrameGeneration(automatic, FgChoice::Xess),
+          "switching to a different explicit vendor pauses the existing presenter until restart");
+    check(clampGeneratedFrames(3, 1) == 1 && clampGeneratedFrames(3, 3) == 3 &&
+              clampGeneratedFrames(3, 0) == 0,
+          "generated frames obey the runtime maximum, including no support");
 }
 
 void testSubmittedTags() {
@@ -144,6 +187,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     testSubmittedTags();
+    testBackendSelection();
     testFallback();
     testHandoff();
 #ifdef _WIN32

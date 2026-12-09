@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "../common/config.h"
+#include "../common/frame_generation_config.h"
 #include "../common/log.h"
 #include "../common/runtime_profile.h"
 #include "xess_fg.h"
@@ -37,8 +38,6 @@ using Microsoft::WRL::ComPtr;
 namespace edvr {
 namespace {
 
-bool wantedByConfig() { return Config::get().getBool("fix.xess_frame_generation", false); }
-
 #if EDVR_HAVE_XESS
 
 constexpr UINT kPlainBuffers = 2;
@@ -48,8 +47,7 @@ constexpr DWORD kGpuWaitMs = 5000;
 // The render thread's: Present, the resolver's xessFgWanted.
 struct FgSettings {
     uint32_t generation = ~0u;
-    bool wanted = false;
-    uint32_t frames = 1;
+    FgRequest request;
     double hudThresholdDeg = hudmotion::kDefaultThresholdDeg;   // advanced.xess_fg_hud_motion_threshold
 };
 FgSettings g_settings;
@@ -59,8 +57,7 @@ const FgSettings& settings() {
     const uint32_t generation = cfg.generation();   // read before the values (config.h)
     if (generation != g_settings.generation) {
         g_settings.generation = generation;
-        g_settings.wanted = cfg.getBool("fix.xess_frame_generation", false);
-        g_settings.frames = static_cast<uint32_t>(cfg.getIntInRange("fix.xess_generated_frames", 1, 1, 3));
+        g_settings.request = configuredFrameGeneration(cfg);
         const float threshold = cfg.getFloat("advanced.xess_fg_hud_motion_threshold", float(hudmotion::kDefaultThresholdDeg));
         g_settings.hudThresholdDeg = std::isfinite(threshold) && threshold >= 0.f ? double(threshold) : hudmotion::kDefaultThresholdDeg;
     }
@@ -781,7 +778,8 @@ void submitToProxy(Bridge& b) {
 bool fgD3d11HasFeeder() { return false; }
 bool xessFgWanted() { return false; }
 HWND xessFgBeginCreate(IUnknown*, HWND, UINT*, UINT*, UINT) {
-    if (runtimeLaunchProfile() == RuntimeProfile::Flat && wantedByConfig()) {
+    if (runtimeLaunchProfile() == RuntimeProfile::Flat &&
+        configuredFrameGeneration(Config::get()).choice != FgChoice::Off) {
         Log::get().note("xess-fg: not started: this build has no XeSS SDK (EDVR_HAVE_XESS=0)");
         xessFgNoteProblem("this build has no XeSS SDK");
     }
@@ -818,13 +816,21 @@ bool fgD3d11HasFeeder() { return g_bridge != nullptr; }
 
 bool xessFgWanted() {
     const Bridge* b = g_bridge;
-    return b && !b->routes.Failed() && !b->routes.FellBack() && settings().wanted;
+    return b && !b->routes.Failed() && !b->routes.FellBack() && keepFrameGeneration(settings().request, FgChoice::Xess);
 }
 
 HWND xessFgBeginCreate(IUnknown* device, HWND realWindow, UINT* width, UINT* height, UINT format) {
     if (runtimeLaunchProfile() != RuntimeProfile::Flat) return nullptr;
     xessFgNoteVendor(device);
-    if (!wantedByConfig() || g_bridge || !realWindow) return nullptr;
+    if (g_bridge || !realWindow) return nullptr;
+    const FgRequest request = configuredFrameGeneration(Config::get());
+    if (request.choice == FgChoice::Off) return nullptr;
+    if (selectFrameGeneration(request, {true, false, false}) == FgChoice::Off) {
+        Log::get().note("frame generation: %s is unavailable; the swap chain is made the usual way",
+                        frameGenerationName(request.choice));
+        xessFgNoteProblem("the requested frame generation backend is unavailable");
+        return nullptr;
+    }
     // Frames are generated only under the flat XeSS-SR resolve: with another AA mode at launch the bridge would copy
     // and present every frame through the proxy for nothing. Choosing XeSS later takes effect at the next launch.
     const std::string mode = Config::get().requestedTemporalMode();
@@ -972,7 +978,9 @@ HRESULT xessFgPresent(IDXGISwapChain* hidden, UINT syncInterval, UINT flags) {
     }
 
     const FgSettings& s = settings();
-    return b->host.Present(syncInterval, flags, {s.wanted, runtimeFlatProfile(), s.frames, "fix.xess_frame_generation is off"});
+    return b->host.Present(syncInterval, flags,
+                           {keepFrameGeneration(s.request, FgChoice::Xess), runtimeFlatProfile(),
+                            s.request.generatedFrames, "settings do not select the session's backend"});
 }
 
 void xessFgBeforeResize(UINT* width, UINT* height) {
@@ -1061,7 +1069,7 @@ bool xessFgHudFollows(const XessFgShipPose& ship) {
 
 bool xessFgWantsHudless() {
     const Bridge* b = g_bridge;
-    return b && b->host.Presenter() && !b->routes.Failed() && !b->routes.FellBack() && b->host.HudlessMode() && b->hudless11 && runtimeFlatProfile() && settings().wanted;
+    return xessFgWanted() && b->host.Presenter() && b->host.HudlessMode() && b->hudless11 && runtimeFlatProfile();
 }
 
 void xessFgNoteHudless(ID3D11Resource* output) {

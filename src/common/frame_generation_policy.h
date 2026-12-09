@@ -1,0 +1,87 @@
+#pragma once
+
+#include <algorithm>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <utility>
+
+namespace edvr {
+
+inline constexpr char kFgSelectorKey[] = "fix.frame_generation";
+inline constexpr char kFgMultiplierKey[] = "fix.frame_generation_multiplier";
+inline constexpr char kFgLegacyToggleKey[] = "fix.xess_frame_generation";
+inline constexpr char kFgLegacyFramesKey[] = "fix.xess_generated_frames";
+inline constexpr char kFgAbsent[] = "\x01";
+
+enum class FgChoice { Off, Auto, Xess, Dlss, Fsr };
+
+inline constexpr const char* frameGenerationName(FgChoice choice) {
+    switch (choice) {
+        case FgChoice::Auto: return "auto";
+        case FgChoice::Xess: return "xess";
+        case FgChoice::Dlss: return "dlss";
+        case FgChoice::Fsr: return "fsr";
+        default: return "off";
+    }
+}
+
+inline FgChoice parseFrameGeneration(std::string value) {
+    for (char& c : value) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    for (FgChoice choice : {FgChoice::Auto, FgChoice::Xess, FgChoice::Dlss, FgChoice::Fsr}) {
+        if (value == frameGenerationName(choice)) return choice;
+    }
+    return FgChoice::Off;
+}
+
+struct FgRequest {
+    FgChoice choice = FgChoice::Off;
+    uint32_t generatedFrames = 1;
+    bool legacy = false;
+};
+
+// The config/UI reader supplies its usual getters. Keep the legacy boolean
+// and integer parsing in those getters, including the legacy 1..3 clamp.
+template<class ReadString, class ReadBool, class ReadInt>
+FgRequest readFrameGeneration(ReadString readString, ReadBool readBool, ReadInt readInt) {
+    std::string selector = readString(kFgSelectorKey, kFgAbsent);
+    if (selector == kFgAbsent) {
+        return {readBool(kFgLegacyToggleKey, false) ? FgChoice::Xess : FgChoice::Off,
+                static_cast<uint32_t>(readInt(kFgLegacyFramesKey, 1, 1, 3)), true};
+    }
+    return {parseFrameGeneration(std::move(selector)),
+            static_cast<uint32_t>(readInt(kFgMultiplierKey, 2, 2, 4) - 1), false};
+}
+
+struct FgCandidates {
+    bool xess = false;
+    bool dlss = false;
+    bool fsr = false;
+};
+
+// Auto prefers a vendor runtime to the portable fallback. An explicit
+// request can only activate that choice.
+inline constexpr FgChoice selectFrameGeneration(FgRequest request, FgCandidates candidates) {
+    if (candidates.dlss && (request.choice == FgChoice::Dlss || request.choice == FgChoice::Auto)) return FgChoice::Dlss;
+    if (candidates.fsr && (request.choice == FgChoice::Fsr || request.choice == FgChoice::Auto)) return FgChoice::Fsr;
+    if (candidates.xess && (request.choice == FgChoice::Xess || request.choice == FgChoice::Auto)) return FgChoice::Xess;
+    return FgChoice::Off;
+}
+
+inline constexpr bool keepFrameGeneration(FgRequest request, FgChoice installed) {
+    return installed != FgChoice::Off &&
+           (request.choice == installed || request.choice == FgChoice::Auto);
+}
+
+inline constexpr uint32_t clampGeneratedFrames(uint32_t requested, uint32_t runtimeMaximum) {
+    return std::min(requested, runtimeMaximum);
+}
+
+inline bool isFrameGenerationKey(std::string_view key) {
+    return key == kFgSelectorKey || key == kFgMultiplierKey || key == kFgLegacyToggleKey ||
+           key == kFgLegacyFramesKey;
+}
+
+}  // namespace edvr
