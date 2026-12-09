@@ -9,10 +9,25 @@
 
 namespace edvr {
 
+// Physical camera metadata, independent of any graphics API or FG SDK.
+// A producer marks it valid only when it belongs to the same render/depth
+// inputs. The clip rows alone may be relative to a separate world origin.
+// Position and the unit basis vectors share the producer's coordinate frame.
+// Near/far are physical, unswapped planes in view-space units; lengths become
+// metres through viewSpaceToMeters. Vertical FOV is in radians.
+struct FgCameraParameters {
+    float position[3] = {}, right[3] = {}, up[3] = {}, forward[3] = {};
+    float nearPlane = 0.f, farPlane = 0.f;
+    float verticalFov = 0.f;
+    float viewSpaceToMeters = 0.f;
+    bool valid = false;
+};
+
 struct FgCamera {
     float rows[4][4] = {};  // row-vector clip transform
     float frameMs = 0.f;
     bool valid = false;
+    FgCameraParameters parameters;
 };
 
 struct FgJitter {
