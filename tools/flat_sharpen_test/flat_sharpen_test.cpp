@@ -481,14 +481,15 @@ void panelTable(const std::string& root, const std::string& gen) {
         const char* const order[][2] = {{"fix", "temporal_aa"}, {"fix", "temporal_aa_model"},
                                         {"fix", "dittosr_sharpness"}, {"fix", "dittosr_frame_weight"}, {"fix", "dittosr_anti_shimmer"}, {"fix", "dittosr_sharpen"},
                                         {"fix", "xess_frame_generation"}, {"fix", "xess_generated_frames"},
+                                        {"fix", "frame_generation"}, {"fix", "frame_generation_multiplier"},
                                         {"fix", "render_sharpness"}, {"fix", "ui_quality"},
                                         {"fix", "hud_antialiasing"}, {"fix", "optimized_stations"}, {"fix", "station_window_distance"}, {"fix", "skip_rooms_behind_doors"},
                                         {"menu", "monitor_panel_view"}, {"menu", "fps_overlay_lock"}};
-        bool same = kFlatPageRowCount == 16;
-        for (size_t i = 0; same && i < 16; ++i)
+        const size_t expectedRows = sizeof(order) / sizeof(order[0]);
+        bool same = kFlatPageRowCount == expectedRows;
+        for (size_t i = 0; same && i < expectedRows; ++i)
             same = std::strcmp(kFlatPageRows[i].section, order[i][0]) == 0 && std::strcmp(kFlatPageRows[i].key, order[i][1]) == 0;
-        check(same, "the Performance tab has the flat page's sixteen rows in their order (DittoSR's four rows under the DLSS preset, the two XeSS Frame Generation rows under those, HUD Anti-Aliasing directly under UI quality, "
-                    "Window 3D distance directly under Optimized stations, Skip closed rooms under that)");
+        check(same, "the Performance tab keeps the existing row order and places the shared FG selector and multiplier after the legacy XeSS rows");
     }
     // The XeSS Frame Generation rows (2026-11-12): read through the gate. The toggle is dimmed with AA Off. The frames row appears when
     // temporal AA and Frame generation are on (aaDependentRowHidden). Frames above the GPU's maximum are disabled (every option enabled while the maximum is unknown).

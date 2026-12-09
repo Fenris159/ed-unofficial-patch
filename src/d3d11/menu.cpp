@@ -626,12 +626,11 @@ bool dittoRowRefused(const MenuRowDef& d, const char** why) {
     return true;
 }
 
-FgChoice shownFrameGenerationChoice() {
-    return frameGenerationChoice(shownValue("fix", "frame_generation"),
-                                 boolOf(shownValue("fix", "xess_frame_generation"), false));
-}
+bool xessFgToggleOn() { return boolOf(shownValue("fix", "xess_frame_generation"), false); }
 
-bool xessFgToggleOn() { return shownFrameGenerationChoice() == FgChoice::Xess; }
+FgChoice shownFrameGenerationChoice() {
+    return frameGenerationChoice(shownValue("fix", "frame_generation"), xessFgToggleOn());
+}
 
 bool xessFgToggleRowDisabled() { return xessFgToggleRowDim(runtimeFlatProfile(), flatTemporalAaEnabled()); }
 
@@ -663,11 +662,15 @@ bool xessFgRowRefused(const MenuRowDef& d, const char** why) {
 
 // The toggle is on but frame generation is not running: either it was never tried this session (it takes effect at the next launch), or it
 // was tried and failed or stopped (xessFgProblem), which a restart alone will not fix. The second wins.
-bool xessFgNeedsRestart() { return xessFgToggleOn() && (!xessFgBridged() || xessFgProblem() != nullptr); }
+bool xessFgNeedsRestart() {
+    return shownFrameGenerationChoice() == FgChoice::Xess && (!xessFgBridged() || xessFgProblem() != nullptr);
+}
 
 // The toggle is on, but exclusive fullscreen holds frame generation off until the game is windowed again. Not after a
 // fault (xessFgProblem): the plain swap chain can be in exclusive fullscreen too, and windowing it brings nothing back.
-bool xessFgPausedByFullscreen() { return xessFgExclusiveFullscreen() && xessFgToggleOn() && xessFgProblem() == nullptr; }
+bool xessFgPausedByFullscreen() {
+    return xessFgExclusiveFullscreen() && shownFrameGenerationChoice() == FgChoice::Xess && xessFgProblem() == nullptr;
+}
 
 // advanced.xess_fg_debug_view: the XeSS-FG debug view row of the flat Debug tab.
 // Dimmed while the view cannot act (xessFgDebugViewUnavailable says why, and the highlighted row's hint repeats it). A change is not refused: the
@@ -689,7 +692,7 @@ bool xessFgDebugViewPaused() {
     fgdebug::View view = fgdebug::View::Off;
     fgdebug::parseView(shownValue("advanced", "xess_fg_debug_view").c_str(), &view);   // read as the runtime reads it: unknown text is off
     // As xessFgPausedByFullscreen: with frame generation turned off, windowing the game would not bring the view back either.
-    return xessFgExclusiveFullscreen() && xessFgToggleOn() && view != fgdebug::View::Off;
+    return xessFgExclusiveFullscreen() && shownFrameGenerationChoice() == FgChoice::Xess && view != fgdebug::View::Off;
 }
 
 const char* xessFgRestartHint() {
@@ -710,7 +713,7 @@ RestartState rowConditionalState(int def) {
     RestartInput in;
     in.flatProfile = runtimeFlatProfile();
     in.temporalAa = flatTemporalAaEnabled();
-    in.fgOn = xessFgToggleOn();
+    in.fgOn = shownFrameGenerationChoice() == FgChoice::Xess;
     in.bridged = xessFgBridged();
     in.problemPresent = xessFgProblem() != nullptr;
     for (int i = 0; i < kRowDefCount; ++i) {
