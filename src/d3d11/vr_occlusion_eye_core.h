@@ -1,34 +1,34 @@
 #pragma once
-// VR right-eye occlusion slot fix (Elite build 334925; fix.vr_right_eye_occlusion = on | off, default on in VR).
+// VR right-eye occlusion slot fix (Elite build 337337; fix.vr_right_eye_occlusion = on | off, default on in VR).
 // Pure: build identity, byte pins, config parsing, right-eye tagging logic, slot/projection rules, x64 stub encoders,
 // and log formatters, with no Windows headers so unit tests exercise every branch directly. vr_occlusion_eye_hook.cpp
 // installs the hooks and patches and stands down on unknown builds or flat-only installs.
 //
-// WHAT HAPPENS IN STOCK BUILD 334925 (EliteDangerous64.exe; PE timestamp 1792704584, SizeOfImage 104906752):
-//   In VR stereo, occ_update (exe+0x281A040) already allocates, clears, and rasterizes Intel MaskedOcclusionCulling
+// WHAT HAPPENS IN STOCK BUILD 337337 (EliteDangerous64.exe; PE timestamp 1796740253, SizeOfImage 105758720):
+//   In VR stereo, occ_update (exe+0x285FD00) already allocates, clears, and rasterizes Intel MaskedOcclusionCulling
 //   buffers for BOTH eyes: slot 0 for MainView_Primary (left eye, viewMgr+0x90) and slot 1 for MainView_Secondary
-//   (right eye, viewMgr+0x98), and BeginView/occ_update/RenderOcclusionCullJob already treat slots < 2 as perspective
+//   (right eye, viewMgr+0x98), and the inspected BeginView/occ_update paths treat slots < 2 as perspective
 //   main views. However, two query-side defects leave slot 1 unused on every VR frame:
-//     1. Both eyes share [RenderView+0x18] bit 0x1, and mapViewMaskToOccSlot (exe+0x28453F0) returns 0 for any mask
+//     1. mapViewMaskToOccSlot (exe+0x288A770) returns 0 for any main-view mask
 //        with (edx & 3) != 0, with no return path for slot 1. Every right-eye culling query tests against the left eye's
 //        occlusion buffer (slot 0), causing stereo-disparity false occlusion culls in the right eye.
-//     2. All three occlusion test routines (TestMinMaxAABB exe+0x288C450, TestBox exe+0x288C760, TestAABB exe+0x288CEB0)
-//        branch on (slot == 0) instead of (slot < 2) when choosing perspective Proj8 (exe+0x2894130) vs orthographic
-//        Proj8_nonzero (exe+0x28944E0). Querying slot 1 without fixing those three branches would project through the
+//     2. All three occlusion test routines (TestMinMaxAABB exe+0x28D1E40, TestBox exe+0x28D2150, TestAABB exe+0x28D28A0)
+//        branch on (slot == 0) instead of (slot < 2) when choosing perspective Proj8 (exe+0x28D9AD0) vs orthographic
+//        Proj8_nonzero (exe+0x28D9E80). Querying slot 1 without fixing those three branches would project through the
 //        orthographic shadow path.
 //
 // THE FIX:
-//   1. After occ_update (exe+0x281A040) runs in VR, verify that slot 1 is marked ready on the MOC backend
+//   1. After occ_update (exe+0x285FD00) runs in VR, verify that slot 1 is marked ready on the MOC backend
 //      (backend + 0x160 == 1) and that MainView_Secondary's unique 64-bit viewBit ([rv + 0x8E0]) is present in
 //      occSys's active-view bitmask ([occSys + 0x68]) and distinct from MainView_Primary's viewBit. Publish that
 //      right-eye viewBit (or 0 whenever stereo/slot 1 is inactive).
-//   2. After copyCullView (exe+0x281C4F0) copies [viewDesc+0x558] -> [cullView+0x688] and [viewDesc+0x560] ->
+//   2. After copyCullView (exe+0x28621B0) copies [viewDesc+0x558] -> [cullView+0x688] and [viewDesc+0x560] ->
 //      [cullView+0x570], if [cullView+0x570] matches the live right-eye viewBit and [cullView+0x688] is a main view
-//      ((flags & 0x3) != 0 && (flags & 0x7FF0) == 0), set unused bit 31 (0x80000000) on [cullView+0x688].
-//   3. Patch mapViewMaskToOccSlot (exe+0x28453F0) to return 1 when (edx & 0x3) != 0 && (edx & 0x80000000) != 0,
-//      0 when (edx & 0x3) != 0 without bit 31, and fall through to exe+0x28453F8 for all shadow/other masks.
-//   4. Redirect the three `call Proj8_nonzero` rel32 operands (exe+0x288C5B6, exe+0x288C9E1, exe+0x288D070) through
-//      tiny stubs that dispatch slot == 1 to perspective Proj8 (exe+0x2894130) and all slots >= 2 to Proj8_nonzero.
+//      ((flags & 0x3) != 0 && (flags & 0x7FF0) == 0), set tag bit 31 (0x80000000) on [cullView+0x688].
+//   3. Patch mapViewMaskToOccSlot (exe+0x288A770) to return 1 when (edx & 0x3) != 0 && (edx & 0x80000000) != 0,
+//      0 when (edx & 0x3) != 0 without bit 31, and fall through to exe+0x288A778 for all shadow/other masks.
+//   4. Redirect the three `call Proj8_nonzero` rel32 operands (exe+0x28D1FA6, exe+0x28D23D1, exe+0x28D2A60) through
+//      tiny stubs that dispatch slot == 1 to perspective Proj8 (exe+0x28D9AD0) and all slots >= 2 to Proj8_nonzero.
 
 #include <cstddef>
 #include <cstdint>
@@ -38,25 +38,25 @@
 namespace edvr {
 namespace vr_occ_eye {
 
-// ---- identity: build 334925 -----------------------------------------------------------------------------------------------------
-constexpr uint32_t kExpectedTimestamp = 1792704584u;
-constexpr uint32_t kExpectedImageSize = 104906752u;
+// ---- identity: build 337337 -----------------------------------------------------------------------------------------------------
+constexpr uint32_t kExpectedTimestamp = 1796740253u;
+constexpr uint32_t kExpectedImageSize = 105758720u;
 
-// Hook & patch RVAs on build 334925.
-constexpr uint32_t kOccUpdateRva = 0x281A040u;
-constexpr uint32_t kCopyCullViewRva = 0x281C4F0u;
-constexpr uint32_t kCopyCullViewCopyBlockRva = 0x281C5D7u;
-constexpr uint32_t kMapViewMaskToOccSlotRva = 0x28453F0u;
-constexpr uint32_t kTestMinMaxBranchRva = 0x288C5B1u;
-constexpr uint32_t kTestMinMaxCallRelRva = 0x288C5B6u;
-constexpr uint32_t kTestBoxBranchRva = 0x288C9DCu;
-constexpr uint32_t kTestBoxCallRelRva = 0x288C9E1u;
-constexpr uint32_t kTestAabbBranchRva = 0x288D06Bu;
-constexpr uint32_t kTestAabbCallRelRva = 0x288D070u;
-constexpr uint32_t kProj8Rva = 0x2894130u;
-constexpr uint32_t kProj8NonzeroRva = 0x28944E0u;
+// Hook & patch RVAs on build 337337.
+constexpr uint32_t kOccUpdateRva = 0x285FD00u;
+constexpr uint32_t kCopyCullViewRva = 0x28621B0u;
+constexpr uint32_t kCopyCullViewCopyBlockRva = 0x2862297u;
+constexpr uint32_t kMapViewMaskToOccSlotRva = 0x288A770u;
+constexpr uint32_t kTestMinMaxBranchRva = 0x28D1FA1u;
+constexpr uint32_t kTestMinMaxCallRelRva = 0x28D1FA6u;
+constexpr uint32_t kTestBoxBranchRva = 0x28D23CCu;
+constexpr uint32_t kTestBoxCallRelRva = 0x28D23D1u;
+constexpr uint32_t kTestAabbBranchRva = 0x28D2A5Bu;
+constexpr uint32_t kTestAabbCallRelRva = 0x28D2A60u;
+constexpr uint32_t kProj8Rva = 0x28D9AD0u;
+constexpr uint32_t kProj8NonzeroRva = 0x28D9E80u;
 
-// Verified struct offsets on build 334925 (from occ_update 0x281A040..0x281B052 and copyCullView 0x281C5D7..0x281C5F1).
+// Verified struct offsets on build 337337 (from occ_update and the copyCullView field-copy block).
 constexpr uintptr_t kRendererSceneOff = 0x1180u;
 constexpr uintptr_t kSceneOccSysOff = 0xC8u;
 constexpr uintptr_t kSceneViewMgrOff = 0x2CB8u;
@@ -72,12 +72,13 @@ constexpr uintptr_t kRenderViewBitOff = 0x8E0u;
 constexpr uintptr_t kCullViewBitOff = 0x570u;
 constexpr uintptr_t kCullViewTypeFlagsOff = 0x688u;
 
-// View-type bit masks on [cullView + 0x688]. Bit 31 is unused across build 334925's readers of +0x688.
+// View-type bit masks on [cullView + 0x688]. The inspected 337337 readers use lower bits;
+// alias-complete safety of reserving bit 31 is still unverified (docs/vr-occlusion-right-eye.md).
 constexpr uint32_t kMainViewFlagsMask = 0x00000003u;
 constexpr uint32_t kShadowViewFlagsMask = 0x00007FF0u;
 constexpr uint32_t kRightEyeTagBit = 0x80000000u;
 
-// Verified byte pins on build 334925.
+// Verified byte pins on build 337337.
 constexpr uint8_t kOccUpdateHead[16] = {
     0x48, 0x89, 0x5C, 0x24, 0x18, 0x48, 0x89, 0x74, 0x24, 0x20, 0x55, 0x57, 0x41, 0x54, 0x41, 0x56,
 };
@@ -92,13 +93,13 @@ constexpr uint8_t kMapSlotHead[16] = {
     0xF6, 0xC2, 0x03, 0x74, 0x03, 0x33, 0xC0, 0xC3, 0xF6, 0xC2, 0x10, 0x74, 0x06, 0xB8, 0x02, 0x00,
 };
 constexpr uint8_t kTestMinMaxBranch[16] = {
-    0x85, 0xDB, 0x74, 0x07, 0xE8, 0x26, 0x7F, 0x00, 0x00, 0xEB, 0x05, 0xE8, 0x6F, 0x7B, 0x00, 0x00,
+    0x85, 0xDB, 0x74, 0x07, 0xE8, 0xD6, 0x7E, 0x00, 0x00, 0xEB, 0x05, 0xE8, 0x1F, 0x7B, 0x00, 0x00,
 };
 constexpr uint8_t kTestBoxBranch[16] = {
-    0x85, 0xDB, 0x74, 0x07, 0xE8, 0xFB, 0x7A, 0x00, 0x00, 0xEB, 0x05, 0xE8, 0x44, 0x77, 0x00, 0x00,
+    0x85, 0xDB, 0x74, 0x07, 0xE8, 0xAB, 0x7A, 0x00, 0x00, 0xEB, 0x05, 0xE8, 0xF4, 0x76, 0x00, 0x00,
 };
 constexpr uint8_t kTestAabbBranch[16] = {
-    0x85, 0xFF, 0x74, 0x07, 0xE8, 0x6C, 0x74, 0x00, 0x00, 0xEB, 0x05, 0xE8, 0xB5, 0x70, 0x00, 0x00,
+    0x85, 0xFF, 0x74, 0x07, 0xE8, 0x1C, 0x74, 0x00, 0x00, 0xEB, 0x05, 0xE8, 0x65, 0x70, 0x00, 0x00,
 };
 constexpr uint8_t kProj8Head[10] = {
     0x48, 0x8B, 0xC4, 0x48, 0x81, 0xEC, 0xD8, 0x00, 0x00, 0x00,
@@ -153,7 +154,7 @@ inline bool locate(const uint8_t* base, size_t knownSize, Located* out) noexcept
     out->sizeOfImage = load32(base + peOff + 0x50);
     if (out->stamp != kExpectedTimestamp || out->sizeOfImage != kExpectedImageSize) {
         std::snprintf(out->why, sizeof(out->why),
-                      "PE stamp %u and image size %u are not build 334925's (%u / %u); standing down",
+                      "PE stamp %u and image size %u are not build 337337's (%u / %u); standing down",
                       out->stamp, out->sizeOfImage, kExpectedTimestamp, kExpectedImageSize);
         return false;
     }
@@ -197,7 +198,7 @@ inline bool locate(const uint8_t* base, size_t knownSize, Located* out) noexcept
         return false;
     }
     std::snprintf(out->how, sizeof(out->how),
-                  "build 334925 (PE stamp %u, image size %u); all 9 occlusion-slot pins verified",
+                  "build 337337 (PE stamp %u, image size %u); all 9 occlusion-slot pins verified",
                   out->stamp, out->sizeOfImage);
     return true;
 }
@@ -230,7 +231,7 @@ inline uint32_t tagRightEyeFlags(uint32_t viewTypeFlags) noexcept {
     return viewTypeFlags | kRightEyeTagBit;
 }
 
-// Mirrors patched mapViewMaskToOccSlot (exe+0x28453F0):
+// Mirrors patched mapViewMaskToOccSlot (exe+0x288A770):
 // main views with kRightEyeTagBit map to slot 1 (right eye); untagged main views map to slot 0 (left/flat);
 // shadow masks map to slots 2..9.
 inline uint32_t resolveOccSlot(uint32_t viewTypeFlags) noexcept {
@@ -265,7 +266,7 @@ inline size_t encodeMapSlotStub(uint8_t* out, size_t cap, uintptr_t fallthroughA
         0x0F, 0x95, 0xC0,                         // setne al
         0xC3,                                     // ret
         0xFF, 0x25, 0x00, 0x00, 0x00, 0x00,       // jmp qword ptr [rip+0]
-        0, 0, 0, 0, 0, 0, 0, 0,                   // fallthroughAddr (exe+0x28453F8)
+        0, 0, 0, 0, 0, 0, 0, 0,                   // fallthroughAddr (exe+0x288A778)
     };
     std::memcpy(out, code, sizeof(code));
     std::memcpy(out + 23, &fallthroughAddr, 8);

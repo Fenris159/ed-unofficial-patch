@@ -1,6 +1,6 @@
 // VR right-eye occlusion slot test rig (vr_occlusion_eye_core.h + vr_occlusion_eye_hook.cpp).
 // Pure core tests (C1-C4) compile cleanly on any C++17 host. When built with EDVR_VR_OCCLUSION_EYE_TEST on Windows
-// (build.bat :rig_vr_occlusion_eye_test), also runs C5 (live CodeHook + inline patches inside a synthetic build-334925
+// (build.bat :rig_vr_occlusion_eye_test), also runs C5 (live CodeHook + inline patches inside a synthetic build-337337
 // module actually executing the emitted x64 stubs) and C6 (source-wiring checks).
 //
 // Usage:
@@ -145,7 +145,7 @@ struct SyntheticPe {
 static void caseLocate() {
     SyntheticPe pe;
     vo::Located loc;
-    check(vo::locate(pe.buf.data(), pe.buf.size(), &loc), "C3 valid build 334925 image passes all 9 pins");
+    check(vo::locate(pe.buf.data(), pe.buf.size(), &loc), "C3 valid build 337337 image passes all 9 pins");
 
     pe.setStamp(vo::kExpectedTimestamp + 1u);
     check(!vo::locate(pe.buf.data(), pe.buf.size(), &loc), "C3 wrong PE timestamp stands down");
@@ -169,7 +169,7 @@ static void caseLocate() {
 
 static void caseStubEncoders() {
     uint8_t mapBuf[64] = {};
-    const uintptr_t fallthrough = 0x1428453F8ull;
+    const uintptr_t fallthrough = 0x14288A778ull;
     const size_t mapLen = vo::encodeMapSlotStub(mapBuf, sizeof(mapBuf), fallthrough);
     check(mapLen == vo::kMapSlotStubBytes, "C4 mapViewMaskToOccSlot stub has expected 31-byte length");
     check(mapBuf[3] == 0x74u && mapBuf[4] == 0x0Cu && mapBuf[16] == 0xC3u && mapBuf[17] == 0xFFu && mapBuf[18] == 0x25u,
@@ -181,8 +181,8 @@ static void caseStubEncoders() {
     uint8_t projBuf[64] = {};
     const uintptr_t stubAddr = 0x1420000C0ull;
     const uintptr_t seenAddr = 0x142001000ull;
-    const uintptr_t p8 = 0x142894130ull;
-    const uintptr_t p8nz = 0x1428944E0ull;
+    const uintptr_t p8 = 0x1428D9AD0ull;
+    const uintptr_t p8nz = 0x1428D9E80ull;
     const size_t pLen = vo::encodeProjDispatchStub(projBuf, sizeof(projBuf), vo::SlotReg::Edi, stubAddr, seenAddr, p8, p8nz);
     check(pLen == vo::kProjDispatchStubBytes, "C4 Proj8 dispatch stub has expected 40-byte length");
     check(projBuf[0] == 0x83u && projBuf[1] == 0xFFu && projBuf[2] == 0x01u && projBuf[3] == 0x74u && projBuf[4] == 0x0Eu,
@@ -210,7 +210,7 @@ static size_t occurrences(const std::string& text, const char* needle) {
     return n;
 }
 
-// Synthetic executable build-334925 module that executes real occ_update, copyCullView, mapViewMaskToOccSlot,
+// Synthetic executable build-337337 module that executes real occ_update, copyCullView, mapViewMaskToOccSlot,
 // and all three TestMinMaxAABB/TestBox/TestAABB Proj8/Proj8_nonzero dispatch branches!
 struct SyntheticExecImage {
     uint8_t* base = nullptr;
@@ -223,10 +223,10 @@ struct SyntheticExecImage {
             check(VirtualAlloc(reinterpret_cast<void*>(p0), p1 - p0, MEM_COMMIT, prot) != nullptr, "C5 VirtualAlloc commit page");
         };
         commit(0, 0x1000u, PAGE_READWRITE);
-        commit(0x281A000u, 0x4000u, PAGE_EXECUTE_READWRITE);   // occ_update + copyCullView
-        commit(0x2845000u, 0x1000u, PAGE_EXECUTE_READWRITE);   // mapViewMaskToOccSlot
-        commit(0x288C000u, 0x3000u, PAGE_EXECUTE_READWRITE);   // TestMinMaxAABB + TestBox + TestAABB
-        commit(0x2894000u, 0x1000u, PAGE_EXECUTE_READWRITE);   // Proj8 + Proj8_nonzero
+        commit(0x285F000u, 0x4000u, PAGE_EXECUTE_READWRITE);   // occ_update + copyCullView
+        commit(0x288A000u, 0x1000u, PAGE_EXECUTE_READWRITE);   // mapViewMaskToOccSlot
+        commit(0x28D1000u, 0x3000u, PAGE_EXECUTE_READWRITE);   // TestMinMaxAABB + TestBox + TestAABB
+        commit(0x28D9000u, 0x1000u, PAGE_EXECUTE_READWRITE);   // Proj8 + Proj8_nonzero
 
         // PE32+ header
         const uint32_t peOff = 0x100u;
@@ -307,7 +307,7 @@ struct SyntheticExecImage {
             std::memcpy(base + vo::kProj8NonzeroRva + sizeof(vo::kProj8NonzeroHead), proj8NzTail, sizeof(proj8NzTail));
         }
 
-        // 5. Three synthetic branch wrappers executing the EXACT build-334925 16-byte branch sequences!
+        // 5. Three synthetic branch wrappers executing the EXACT build-337337 16-byte branch sequences!
         //    Wrapper signature: uint32_t __fastcall testSite(uint32_t slot) -> returns 10 (Proj8) or 20 (Proj8_nonzero).
         auto emitBranchWrapper = [&](uint32_t branchRva, const uint8_t branchBytes[16], bool useEdi) {
             // Entry 16 bytes before branchRva: push rbx/rdi; sub rsp, 0x20; mov ebx/edi, ecx; [exact 16B branch]; add rsp, 0x20; pop rbx/rdi; ret.
@@ -324,10 +324,10 @@ struct SyntheticExecImage {
         emitBranchWrapper(vo::kTestBoxBranchRva, vo::kTestBoxBranch, false);
         emitBranchWrapper(vo::kTestAabbBranchRva, vo::kTestAabbBranch, true);
 
-        FlushInstructionCache(GetCurrentProcess(), base + 0x281A000u, 0x4000u);
-        FlushInstructionCache(GetCurrentProcess(), base + 0x2845000u, 0x1000u);
-        FlushInstructionCache(GetCurrentProcess(), base + 0x288C000u, 0x3000u);
-        FlushInstructionCache(GetCurrentProcess(), base + 0x2894000u, 0x1000u);
+        FlushInstructionCache(GetCurrentProcess(), base + 0x285F000u, 0x4000u);
+        FlushInstructionCache(GetCurrentProcess(), base + 0x288A000u, 0x1000u);
+        FlushInstructionCache(GetCurrentProcess(), base + 0x28D1000u, 0x3000u);
+        FlushInstructionCache(GetCurrentProcess(), base + 0x28D9000u, 0x1000u);
     }
     ~SyntheticExecImage() {
         if (base) VirtualFree(base, 0, MEM_RELEASE);
@@ -366,7 +366,7 @@ static void caseLiveHooksAndStubs() {
     edvr::vrOcclusionEyeTestSetEnabled(true);
     edvr::vrOcclusionEyeInstall(false);
     check(edvr::vrOcclusionEyeTestState().installed && edvr::vrOcclusionEyeTestState().enabled,
-          "C5 VR-scoped install succeeds enabled on build 334925 image");
+          "C5 VR-scoped install succeeds enabled on build 337337 image");
     check(edvr::vrOcclusionEyeTestLineCount() == 1, "C5 install logs one live line");
 
     const auto callOccUpdate = reinterpret_cast<OccUpdateFn>(img.base + vo::kOccUpdateRva);
