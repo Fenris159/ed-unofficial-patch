@@ -5,11 +5,12 @@ r"""Fetch and verify the pinned NVIDIA Streamline SDK subset.
     python tools/fetch_streamline.py --verify DIR
     python tools/fetch_streamline.py --self-test
 
-The x64 release supplies the Streamline headers and four production DLLs
-(sl.interposer, sl.common, sl.dlss_g and sl.pcl). The files keep their upstream
-paths and license notices. By default the tool writes to
+The 28-file x64 subset contains headers, license notices, and six production
+DLLs (sl.interposer, sl.common, sl.dlss_g, sl.pcl, sl.reflex, and nvngx_dlssg).
+Files keep their upstream paths. By default the tool writes to
 %LOCALAPPDATA%\EDUP\streamline-sdk. Use --dest third_party\streamline for a
-checkout-local copy. Use a fresh directory when changing SDK versions.
+checkout-local copy. Use a fresh directory when changing SDK versions or
+replacing an earlier four-DLL cache.
 """
 import argparse
 import hashlib
@@ -55,6 +56,8 @@ FILES = {
     "bin/x64/sl.common.dll": (843904, "38eea3b4209afc455636ea372b5933d65fcc13becec6c84d101dcfc4d8648f75"),
     "bin/x64/sl.dlss_g.dll": (637056, "3ed9538df724993bea8a050195a6a78b9c8c8a566d5b05ade477aab3c390e90f"),
     "bin/x64/sl.pcl.dll": (360064, "5698c38e722318681f215c9fe68e45b9bedd51378acc699d8eee26e961e57770"),
+    "bin/x64/sl.reflex.dll": (388736, "443577e869352436ff7ec8f4d9c90418d3e95368436ce219261e0f4f07a38122"),
+    "bin/x64/nvngx_dlssg.dll": (7506544, "8d59d49b36410dd6b62fef2503a5871d347415bd85d943fa0848563a95dd50c7"),
     "license.txt": (1591, "7b6f23e7d6f3ad6292f9308d2b42cdc3d82ae4e9b2abb55f230279d83bedd43d"),
     "3rd-party-licenses.md": (14682, "cb251639994465f31d2178c16acedf1ff4f9cef1c370a09782ed36d4c86c1dca"),
     "bin/x64/nvngx_dlss.license.txt": (26727, "3027f23ca5a46dd9cb8183fbd522983a86f64d7daac5982912bf9f214671f294"),
@@ -210,6 +213,7 @@ def self_test():
     header_pin = (7, "565f129f4727ecb986814e0278dd2d0b21521159ac19a1292403826302d62462")
     x64_pin = (257, "3d762a78bc4cec42eddb9f39864b6a7efff73377f34469d321f06cfa82118a6a")
     x86_pin = (257, "941b214f05506f6ffccbd2c1c9f58e7468d53c6161d626968ba9d65f48a12492")
+    production_pins = FILES
 
     def image(machine):
         data = bytearray(257)
@@ -294,6 +298,13 @@ def self_test():
             self.assertIn(str(self.dest), output)
             self.assertIn(x64_pin[1], output)
             self.assertEqual(list(self.dest.parent.iterdir()), [])
+
+        def test_dry_run_lists_dlss_g_runtime_dependencies(self):
+            with mock.patch.dict(globals(), {"FILES": production_pins}):
+                output = self.run_cli(["--dest", str(self.dest), "--dry-run"], 0)
+            for name in ("bin/x64/sl.reflex.dll", "bin/x64/nvngx_dlssg.dll"):
+                with self.subTest(name=name):
+                    self.assertIn(f"\n  {name} (", output)
 
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(FetchTests)
     return 0 if unittest.TextTestRunner().run(suite).wasSuccessful() else 1
