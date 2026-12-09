@@ -826,6 +826,7 @@ python tools\compile_cache.py --prune --keep thunks.obj --keep weapon_ui_getter_
     "src\d3d11\flat_runtime.cpp" "src\d3d11\flat_mono_resolve.cpp" "src\d3d11\xess_engine.cpp" "src\d3d11\xess_fg.cpp" ^
     "src\d3d11\fg_host.cpp" "src\d3d11\fg_d3d11_feeder.cpp" "src\d3d11\d3d11_dx12_bridge.cpp" ^
     "src\d3d11\fg_backend_factory.cpp" "src\d3d11\dlss_fg_backend.cpp" ^
+    "src\d3d11\fsr_fg_backend.cpp" "src\d3d11\fidelityfx_runtime.cpp" ^
     "src\d3d11\fsr4_engine.cpp" "src\d3d11\map_easu.cpp" "src\d3d11\map_smaa.cpp" "src\d3d11\flat_projection_scope.cpp" "src\d3d11\flat_projection_runtime.cpp" ^
     "src\d3d11\flat_camera_producer_probe.cpp" "src\d3d11\flat_camera_inject.cpp" "src\d3d11\flat_stationary_camera_capture.cpp" "src\d3d11\galaxy_map_pointer.cpp" "src\d3d11\galaxy_map_ui.cpp" ^
     "src\d3d11\vr_world_route.cpp" "src\d3d11\vr_world_mips.cpp" "src\d3d11\vr_camera_census.cpp" "src\d3d11\vr_star_glow.cpp" ^
@@ -3155,15 +3156,30 @@ if errorlevel 1 ( echo [edup] ERROR: XeSS-FG debug view test build failed & exit
 exit /b 0
 
 :rig_fg_host_test
-REM Backend lifecycle and routing without a game window or GPU.
+REM Backend lifecycle/routing and AMD API boundary receipts on software WARP.
 if not exist "%OBJ%\fghost" mkdir "%OBJ%\fghost"
+if defined FSR4 (
+    %CC% /nologo /LD /O2 /MT /std:c++17 /EHsc /W4 /DWIN32_LEAN_AND_MEAN /DNOMINMAX %FSR4FLAGS% ^
+        /Fo"%OBJ%\fghost\fidelityfx_fixture.obj" /Fe"%OBJ%\fghost\amd_fidelityfx_loader_dx12.dll" ^
+        "tools\fg_host_test\fidelityfx_fixture.cpp" /link /INCREMENTAL:NO
+    if errorlevel 1 ( echo [edup] ERROR: AMD boundary fixture build failed & exit /b 1 )
+    copy /y "%OBJ%\fghost\amd_fidelityfx_loader_dx12.dll" "%OBJ%\fghost\amd_fidelityfx_framegeneration_dx12.dll" >nul
+    if errorlevel 1 ( echo [edup] ERROR: AMD boundary fixture staging failed & exit /b 1 )
+)
 %CC% /nologo /O2 /MT /std:c++17 /EHsc /W4 /DWIN32_LEAN_AND_MEAN /DNOMINMAX ^
-    /D_CRT_SECURE_NO_WARNINGS %STREAMLINEFLAGS% /I"src\d3d11" /Fo"%OBJ%\fghost\\" ^
+    /D_CRT_SECURE_NO_WARNINGS %STREAMLINEFLAGS% %FSR4FLAGS% /I"src\d3d11" /Fo"%OBJ%\fghost\\" ^
     /Fe"%OBJ%\fghost\fg_host_test.exe" "tools\fg_host_test\fg_host_test.cpp" ^
-    "src\d3d11\fg_host.cpp" "src\d3d11\dlss_fg_backend.cpp" "src\common\config.cpp" "src\common\log.cpp" ^
+    "src\d3d11\fg_host.cpp" "src\d3d11\dlss_fg_backend.cpp" ^
+    "src\d3d11\fsr_fg_backend.cpp" "src\d3d11\fidelityfx_runtime.cpp" "src\common\config.cpp" "src\common\log.cpp" ^
     /link /INCREMENTAL:NO kernel32.lib user32.lib advapi32.lib
 if errorlevel 1 ( echo [edup] ERROR: frame generation host test build failed & exit /b 1 )
 "%OBJ%\fghost\fg_host_test.exe" --self-test || exit /b 1
+python "tools\fg_host_test\mutants.py" --self-test || exit /b 1
+if defined FSR4 (
+    python "tools\fg_host_test\mutants.py" --run --sdk "%FSR4%" --fixture-dir "%OBJ%\fghost" || exit /b 1
+) else (
+    python "tools\fg_host_test\mutants.py" --run --fixture-dir "%OBJ%\fghost" || exit /b 1
+)
 exit /b 0
 
 :rig_xess_fg_hud_motion_test
@@ -3514,7 +3530,7 @@ REM build would accidentally load EDVR's proxy instead of the system DLL.
 %CC% /nologo /W4 /O2 /EHsc /std:c++17 /MT /D_CRT_SECURE_NO_WARNINGS ^
     /DWIN32_LEAN_AND_MEAN /DNOMINMAX %FSR4FLAGS% /I"%GEN%" ^
     /Fo"%OBJ%\fsr4_engine_test\\" /Fe"%OBJ%\fsr4_engine_test\fsr4_engine_test.exe" ^
-    "tools\fsr4_engine_test\fsr4_engine_test.cpp" "src\d3d11\fsr4_engine.cpp" "src\d3d11\gpu_timing.cpp" "src\d3d11\gpu_span_d3d11.cpp" ^
+    "tools\fsr4_engine_test\fsr4_engine_test.cpp" "src\d3d11\fsr4_engine.cpp" "src\d3d11\fidelityfx_runtime.cpp" "src\d3d11\gpu_timing.cpp" "src\d3d11\gpu_span_d3d11.cpp" ^
     /link /INCREMENTAL:NO d3d11.lib dxgi.lib
 if errorlevel 1 ( echo [edup] ERROR: FSR 4 engine test build failed & exit /b 1 )
 copy /y "%BUILD%\amd_fidelityfx_loader_dx12.dll" "%OBJ%\fsr4_engine_test\amd_fidelityfx_loader_dx12.dll" >nul

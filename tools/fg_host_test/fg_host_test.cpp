@@ -9,6 +9,22 @@
 #ifdef _WIN32
 #include "dlss_fg_backend.h"
 #include "fg_host.h"
+#include "fg_camera_parameters.h"
+#include "fsr_fg_backend.h"
+#include "fidelityfx_runtime.h"
+#include "load_proc.h"
+
+#include <cfloat>
+#include <limits>
+#include <wrl/client.h>
+
+#if EDVR_HAVE_FSR4
+#include "fidelityfx_fixture.h"
+#pragma warning(push, 0)
+#include <FidelityFX/framegeneration/include/ffx_framegeneration.h>
+#include <FidelityFX/framegeneration/include/dx12/ffx_api_framegeneration_dx12.h>
+#pragma warning(pop)
+#endif
 
 #include <memory>
 #endif
@@ -253,6 +269,7 @@ void testDlssFailOpen() {
     check(!prepared && owner.timingOwned && GetModuleHandleW(L"sl.interposer.dll") == before,
           "a refused session preserves the current Reflex/PCL owner and loads no interposer");
 }
+#include "fsr_fg_cases.h"
 #endif
 
 }  // namespace
@@ -272,6 +289,11 @@ int main(int argc, char** argv) {
     testBackendRollback();
     testIsolatedFactories();
     testDlssFailOpen();
+    testFsrCamera();
+    testFsrFailOpen();
+#if EDVR_HAVE_FSR4
+    testFsrRuntimeBoundary();
+#endif
 #endif
     std::printf("fg_host_test: %u checks, %u failed\n", checks, failures);
     return failures ? 1 : 0;
