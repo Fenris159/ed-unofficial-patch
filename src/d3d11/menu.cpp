@@ -546,8 +546,8 @@ const char* hudAntiAliasingRefusal() {
 }
 
 // fix.xess_frame_generation and fix.xess_generated_frames (the XeSS Frame Generation and XeSS-FG frames rows, flat Performance tab only, 2026-11-12). The page
-// omits both until Anti-aliasing is XeSS-SR, and omits the frames row until Frame generation is on. A copy still on the page dims and refuses a change. The
-// mode is the value the panel shows (shownValue), live; the rows are flat only, so a VR menu never has them.
+// dims the toggle with AA Off and shows the multiplier when temporal AA and Frame generation are on. The gate reads the panel
+// value (shownValue) so it refreshes as soon as the player changes AA.
 bool isXessFgToggleRow(const MenuRowDef& d) {
     return strcmp(d.section, "fix") == 0 && strcmp(d.key, "xess_frame_generation") == 0;
 }
@@ -592,7 +592,7 @@ bool dustAppearanceRowRefused(const MenuRowDef& d) {
     return true;
 }
 
-bool flatAntiAliasingIsXess() { return _stricmp(shownValue("fix", "temporal_aa").c_str(), "xess") == 0; }
+bool flatTemporalAaEnabled() { return temporalModeEnabled(shownValue("fix", "temporal_aa")); }
 
 // fix.dittosr_sharpness, fix.dittosr_frame_weight, fix.dittosr_anti_shimmer and fix.dittosr_sharpen. The performance page
 // omits them until Anti-aliasing is DittoSR. The mode is the value the panel shows, so they appear on the same change
@@ -633,13 +633,13 @@ FgChoice shownFrameGenerationChoice() {
 
 bool xessFgToggleOn() { return shownFrameGenerationChoice() == FgChoice::Xess; }
 
-bool xessFgToggleRowDisabled() { return xessFgToggleRowDim(runtimeFlatProfile(), flatAntiAliasingIsXess()); }
+bool xessFgToggleRowDisabled() { return xessFgToggleRowDim(runtimeFlatProfile(), flatTemporalAaEnabled()); }
 
-bool xessFgFramesRowDisabled() { return xessFgFramesRowDim(runtimeFlatProfile(), flatAntiAliasingIsXess(), xessFgToggleOn()); }
+bool xessFgFramesRowDisabled() { return xessFgFramesRowDim(runtimeFlatProfile(), flatTemporalAaEnabled(), xessFgToggleOn()); }
 
 // The highlighted dimmed row's hint, and the line a refused change leaves: the AA mode comes first, because turning the toggle on does nothing without it.
 const char* xessFgDimHint(bool framesRow) {
-    if (xessFgToggleRowDisabled()) return "Needs XeSS anti-aliasing: choose XeSS above to use this.";
+    if (xessFgToggleRowDisabled()) return "Choose a temporal anti-aliasing mode above to use this.";
     return framesRow ? "Needs XeSS Frame Generation: turn it on above to use this." : "";
 }
 
@@ -647,7 +647,7 @@ const char* xessFgRefusal(bool framesRow) {
     const char* row = framesRow ? "XeSS-FG frames" : "Frame generation";
     static char text[120];
     if (xessFgToggleRowDisabled())
-        snprintf(text, sizeof(text), "%s is inactive: choose XeSS anti-aliasing above first.", row);
+        snprintf(text, sizeof(text), "%s is inactive: choose a temporal anti-aliasing mode above first.", row);
     else
         snprintf(text, sizeof(text), "%s is inactive: turn XeSS Frame Generation on above first.", row);
     return text;
@@ -709,13 +709,13 @@ RestartState rowConditionalState(int def) {
     if (!conditionalRestartFor(d.section, d.key)) return RestartState::NotPending;
     RestartInput in;
     in.flatProfile = runtimeFlatProfile();
-    in.aaIsXess = flatAntiAliasingIsXess();
+    in.temporalAa = flatTemporalAaEnabled();
     in.fgOn = xessFgToggleOn();
     in.bridged = xessFgBridged();
     in.problemPresent = xessFgProblem() != nullptr;
     for (int i = 0; i < kRowDefCount; ++i) {
         if (strcmp(kMenuRows[i].section, "fix") == 0 && strcmp(kMenuRows[i].key, "temporal_aa") == 0) {
-            in.aaChangedSinceLaunch = g_rows[i].value != g_rows[i].snapshot;
+            in.aaEnabledSinceLaunch = !temporalModeEnabled(g_rows[i].snapshot);
             break;
         }
     }
@@ -2615,8 +2615,8 @@ void buildFlatStatus(MenuContent& c) {
     if (shownFrameGenerationChoice() == FgChoice::Off) in.fg = FlatFgState::Off;
     else if (fgDef >= 0 && rowWaiting(fgDef)) in.fg = FlatFgState::NextLaunch;
     else if (fgState == RestartState::Stopped || (!legacyFg && !xessFgBridged() && fgProblem)) in.fg = FlatFgState::Stopped;
-    else if (!xessFgBridged()) in.fg = legacyFg || shownFrameGenerationChoice() == FgChoice::Xess
-        ? FlatFgState::NeedsXess : FlatFgState::NextLaunch;
+    else if (!flatTemporalAaEnabled()) in.fg = FlatFgState::NeedsTemporalAa;
+    else if (!legacyFg && !xessFgBridged()) in.fg = FlatFgState::NextLaunch;
     else if (xessFgActiveGeneratedFrames() > 0) {
         in.fg = FlatFgState::On;
         in.fgFactor = 1 + xessFgActiveGeneratedFrames();
