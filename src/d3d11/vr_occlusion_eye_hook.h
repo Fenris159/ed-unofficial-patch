@@ -16,6 +16,7 @@ void vrOcclusionEyePoll(uint64_t nowMs);
 #ifdef EDVR_VR_OCCLUSION_EYE_TEST
 struct VrOccEyeTestState {
     bool installed = false;
+    bool enabled = false;
     uint64_t liveRightBit = 0;
     uint64_t stereoFrames = 0;
     uint64_t rightTagged = 0;
@@ -25,6 +26,7 @@ struct VrOccEyeTestState {
 };
 void vrOcclusionEyeTestSetImage(const uint8_t* base);
 void vrOcclusionEyeTestSetVrProfile(bool vrProfile);
+void vrOcclusionEyeTestSetEnabled(bool enabled);
 void vrOcclusionEyeTestReset();
 VrOccEyeTestState vrOcclusionEyeTestState();
 size_t vrOcclusionEyeTestLineCount();

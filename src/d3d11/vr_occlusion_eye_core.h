@@ -1,8 +1,8 @@
 #pragma once
-// VR right-eye occlusion slot fix (Elite build 334925; always on in VR-scoped installs, no key).
-// Pure: build identity, byte pins, right-eye tagging logic, slot/projection rules, x64 stub encoders, and log formatters,
-// with no Windows headers so unit tests exercise every branch directly. vr_occlusion_eye_hook.cpp installs the hooks and
-// patches and stands down on unknown builds or flat-only installs.
+// VR right-eye occlusion slot fix (Elite build 334925; fix.vr_right_eye_occlusion = on | off, default on in VR).
+// Pure: build identity, byte pins, config parsing, right-eye tagging logic, slot/projection rules, x64 stub encoders,
+// and log formatters, with no Windows headers so unit tests exercise every branch directly. vr_occlusion_eye_hook.cpp
+// installs the hooks and patches and stands down on unknown builds or flat-only installs.
 //
 // WHAT HAPPENS IN STOCK BUILD 334925 (EliteDangerous64.exe; PE timestamp 1792704584, SizeOfImage 104906752):
 //   In VR stereo, occ_update (exe+0x281A040) already allocates, clears, and rasterizes Intel MaskedOcclusionCulling
@@ -204,6 +204,12 @@ inline bool locate(const uint8_t* base, size_t knownSize, Located* out) noexcept
 
 // ---- pure stereo right-eye selection, slot resolution, and projection rules -----------------------------------------------------
 
+// Parses fix.vr_right_eye_occlusion (default on; "off", "0", or "false" disables routing).
+inline bool parseEnabled(const char* value) noexcept {
+    if (!value || !*value) return true;
+    return std::strcmp(value, "off") != 0 && std::strcmp(value, "0") != 0 && std::strcmp(value, "false") != 0;
+}
+
 // Returns the right-eye viewBit to tag on this frame, or 0 whenever stereo slot 1 is not live.
 inline uint64_t selectLiveRightEyeBit(bool vrActive, uint8_t slot1Ready, uint64_t occActiveMask,
                                       uint64_t leftBit, uint64_t rightBit) noexcept {
@@ -297,10 +303,20 @@ inline size_t encodeProjDispatchStub(uint8_t* out, size_t cap, SlotReg reg, uint
 // ---- telemetry & log formats ----------------------------------------------------------------------------------------------------
 constexpr uint64_t kHeartbeatMs = 600000ull;   // 10 minutes (matches terrain_cull_cover)
 
-inline int formatLive(char* out, size_t cap, const char* how) noexcept {
+inline int formatLive(char* out, size_t cap, const char* how, bool enabled) noexcept {
     return std::snprintf(out, cap,
-                         "vr occlusion eye: installed (%s); routing MainView_Secondary to MOC slot 1 with perspective Proj8",
-                         how ? how : "");
+                         "vr occlusion eye: installed (%s); fix.vr_right_eye_occlusion = %s (%s)",
+                         how ? how : "", enabled ? "on" : "off",
+                         enabled ? "routing MainView_Secondary to MOC slot 1 with perspective Proj8"
+                                 : "paused; using stock left-eye occlusion queries");
+}
+
+inline int formatSettingChange(char* out, size_t cap, bool enabled) noexcept {
+    return std::snprintf(out, cap,
+                         "vr occlusion eye: fix.vr_right_eye_occlusion = %s (%s)",
+                         enabled ? "on" : "off",
+                         enabled ? "routing MainView_Secondary to MOC slot 1 with perspective Proj8"
+                                 : "paused; using stock left-eye occlusion queries");
 }
 
 inline int formatInert(char* out, size_t cap, const char* why) noexcept {
@@ -316,7 +332,7 @@ inline int formatFirstRouted(char* out, size_t cap, uint64_t rightEyeBit) noexce
 inline int formatHeartbeat(char* out, size_t cap, uint64_t occFrames, uint64_t rightTagged,
                            bool seenMinMax, bool seenBox, bool seenAabb) noexcept {
     return std::snprintf(out, cap,
-                         "vr occlusion eye: 10m heartbeat — stereo frames=%llu, right-eye cull views tagged=%llu, "
+                         "vr occlusion eye: 10m heartbeat - stereo frames=%llu, right-eye cull views tagged=%llu, "
                          "slot-1 perspective Proj8 reached (MinMax=%u, Box=%u, AABB=%u)",
                          static_cast<unsigned long long>(occFrames), static_cast<unsigned long long>(rightTagged),
                          seenMinMax ? 1u : 0u, seenBox ? 1u : 0u, seenAabb ? 1u : 0u);

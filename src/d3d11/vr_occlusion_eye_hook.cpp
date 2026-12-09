@@ -1,6 +1,7 @@
 #include "vr_occlusion_eye_hook.h"
 #include "vr_occlusion_eye_core.h"
 #include "../common/code_hook.h"
+#include "../common/config.h"
 #include "../common/log.h"
 #ifndef EDVR_VR_OCCLUSION_EYE_TEST
 #include "../common/runtime_profile.h"
@@ -109,6 +110,7 @@ CallRelPatch g_projPatches[3] = {};
 
 std::atomic<bool> g_attempted{false};
 std::atomic<bool> g_installed{false};
+std::atomic<bool> g_enabled{true};
 std::atomic<uint64_t> g_liveRightBit{0};
 std::atomic<bool> g_loggedFirstRouted{false};
 std::atomic<uint64_t> g_stereoFrames{0};
@@ -121,6 +123,7 @@ uint64_t g_windowStartMs = 0;
 #ifdef EDVR_VR_OCCLUSION_EYE_TEST
 const uint8_t* g_testBase = nullptr;
 std::atomic<bool> g_testVrProfile{true};
+std::atomic<int> g_testEnabledOverride{-1};   // -1 = read Config, 0 = off, 1 = on
 std::mutex g_testMutex;
 std::vector<std::string> g_testLines;
 #endif
@@ -145,6 +148,32 @@ void sayInert(const char* why) {
     char line[420];
     vr_occ_eye::formatInert(line, sizeof(line), why);
     say(line);
+}
+
+bool readSettingEnabled() noexcept {
+#ifdef EDVR_VR_OCCLUSION_EYE_TEST
+    const int ov = g_testEnabledOverride.load(std::memory_order_acquire);
+    if (ov >= 0) return ov != 0;
+#endif
+    const std::string text = Config::get().getString("fix.vr_right_eye_occlusion", "on");
+    return vr_occ_eye::parseEnabled(text.c_str());
+}
+
+void applySettingEnabled(bool want, bool logOnChange) {
+    const bool prev = g_enabled.exchange(want, std::memory_order_acq_rel);
+    if (want) {
+        if (g_installed.load(std::memory_order_acquire)) {
+            g_relayGate.store(1u, std::memory_order_release);
+        }
+    } else {
+        g_relayGate.store(0u, std::memory_order_release);
+        g_liveRightBit.store(0u, std::memory_order_release);
+    }
+    if (logOnChange && want != prev) {
+        char line[256];
+        vr_occ_eye::formatSettingChange(line, sizeof(line), want);
+        say(line);
+    }
 }
 
 // Writes the trampoline address into the relay while Page 0 is executable-writable during install (sealed RX below).
@@ -275,6 +304,10 @@ using CopyCullViewFn = void (__fastcall*)(uintptr_t cullView, uintptr_t viewDesc
 __declspec(noinline) void __fastcall occUpdateDetour(uintptr_t renderer) noexcept {
     const auto forward = reinterpret_cast<OccUpdateFn>(g_occUpdateSlot.forward.load(std::memory_order_acquire));
     if (forward) forward(renderer);
+    if (!g_enabled.load(std::memory_order_acquire)) {
+        g_liveRightBit.store(0u, std::memory_order_release);
+        return;
+    }
     const bool vrActive = isVrProfileActive();
     const uint64_t rightBit = readLiveRightEyeBitGuarded(renderer, vrActive);
     g_liveRightBit.store(rightBit, std::memory_order_release);
@@ -287,6 +320,7 @@ __declspec(noinline) void __fastcall copyCullViewDetour(uintptr_t cullView, uint
                                                         uintptr_t a3, uintptr_t a4) noexcept {
     const auto forward = reinterpret_cast<CopyCullViewFn>(g_copyCullSlot.forward.load(std::memory_order_acquire));
     if (forward) forward(cullView, viewDesc, a3, a4);
+    if (!g_enabled.load(std::memory_order_acquire)) return;
     const uint64_t rightBit = g_liveRightBit.load(std::memory_order_acquire);
     if (rightBit == 0u) return;
     if (tagCullViewIfRightEyeGuarded(cullView, isVrProfileActive(), rightBit)) {
@@ -458,15 +492,17 @@ void vrOcclusionEyeInstall(bool noVrScope) {
     }
     g_mapSlotPatched = true;
 
-    g_relayGate.store(1u, std::memory_order_release);
+    const bool initialEnabled = readSettingEnabled();
     g_installed.store(true, std::memory_order_release);
+    applySettingEnabled(initialEnabled, false);
     char line[512];
-    vr_occ_eye::formatLive(line, sizeof(line), found.how);
+    vr_occ_eye::formatLive(line, sizeof(line), found.how, initialEnabled);
     say(line);
 }
 
 void vrOcclusionEyePoll(uint64_t nowMs) {
     if (!g_installed.load(std::memory_order_acquire)) return;
+    applySettingEnabled(readSettingEnabled(), true);
     if (!g_pollStarted) {
         g_pollStarted = true;
         g_windowStartMs = nowMs;
@@ -476,7 +512,7 @@ void vrOcclusionEyePoll(uint64_t nowMs) {
     g_windowStartMs = nowMs;
     const uint64_t frames = g_stereoFrames.exchange(0u, std::memory_order_relaxed);
     const uint64_t tagged = g_rightTagged.exchange(0u, std::memory_order_relaxed);
-    if (frames > 0u || tagged > 0u || isVrProfileActive()) {
+    if (frames > 0u || tagged > 0u || (isVrProfileActive() && g_enabled.load(std::memory_order_acquire))) {
         const bool seen0 = g_page && g_page[kOffFlagsPage + 0] != 0u;
         const bool seen1 = g_page && g_page[kOffFlagsPage + 1] != 0u;
         const bool seen2 = g_page && g_page[kOffFlagsPage + 2] != 0u;
@@ -489,6 +525,12 @@ void vrOcclusionEyePoll(uint64_t nowMs) {
 #ifdef EDVR_VR_OCCLUSION_EYE_TEST
 void vrOcclusionEyeTestSetImage(const uint8_t* base) { g_testBase = base; }
 void vrOcclusionEyeTestSetVrProfile(bool vrProfile) { g_testVrProfile.store(vrProfile, std::memory_order_release); }
+void vrOcclusionEyeTestSetEnabled(bool enabled) {
+    g_testEnabledOverride.store(enabled ? 1 : 0, std::memory_order_release);
+    if (g_installed.load(std::memory_order_acquire)) {
+        applySettingEnabled(enabled, true);
+    }
+}
 void vrOcclusionEyeTestReset() {
     g_relayGate.store(0u, std::memory_order_release);
     g_occUpdateSlot.hook.uninstall();
@@ -507,6 +549,8 @@ void vrOcclusionEyeTestReset() {
     std::memset(g_projPatches, 0, sizeof(g_projPatches));
     g_installed.store(false);
     g_attempted.store(false);
+    g_enabled.store(true);
+    g_testEnabledOverride.store(-1);
     g_liveRightBit.store(0);
     g_loggedFirstRouted.store(false);
     g_stereoFrames.store(0);
@@ -519,6 +563,7 @@ void vrOcclusionEyeTestReset() {
 VrOccEyeTestState vrOcclusionEyeTestState() {
     VrOccEyeTestState s;
     s.installed = g_installed.load(std::memory_order_acquire);
+    s.enabled = g_enabled.load(std::memory_order_acquire);
     s.liveRightBit = g_liveRightBit.load(std::memory_order_acquire);
     s.stereoFrames = g_stereoFrames.load(std::memory_order_relaxed);
     s.rightTagged = g_rightTagged.load(std::memory_order_relaxed);

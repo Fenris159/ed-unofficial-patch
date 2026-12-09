@@ -77,6 +77,22 @@ static void caseSelectionAndTagging() {
           "C1 zero liveRightEyeBit never tags");
     check(vo::tagRightEyeFlags(0x00000001u) == 0x80000001u,
           "C1 tagRightEyeFlags sets bit 31 while preserving existing flags");
+
+    // Config toggle parsing (fix.vr_right_eye_occlusion = on | off, default on).
+    check(vo::parseEnabled(nullptr) && vo::parseEnabled("") && vo::parseEnabled("on") && vo::parseEnabled("1"),
+          "C1 parseEnabled defaults on for empty, on, and 1");
+    check(!vo::parseEnabled("off") && !vo::parseEnabled("0") && !vo::parseEnabled("false"),
+          "C1 parseEnabled disables for off, 0, and false");
+
+    // Heartbeat line stays plain ASCII (no em-dash or non-ASCII bytes).
+    char hb[320] = {};
+    vo::formatHeartbeat(hb, sizeof(hb), 120u, 240u, true, true, true);
+    bool asciiOnly = true;
+    for (const char* p = hb; *p; ++p) {
+        if (static_cast<unsigned char>(*p) >= 0x80u) asciiOnly = false;
+    }
+    check(asciiOnly && std::strstr(hb, "MinMax=1, Box=1, AABB=1") != nullptr,
+          "C1 heartbeat log line is plain ASCII and prints per-site flags");
 }
 
 static void caseSlotAndProjection() {
@@ -334,12 +350,23 @@ static void caseLiveHooksAndStubs() {
     check(std::memcmp(img.base + vo::kMapViewMaskToOccSlotRva, vo::kMapSlotHead, sizeof(vo::kMapSlotHead)) == 0,
           "C5 flat-only scope leaves mapViewMaskToOccSlot untouched");
 
-    // 2. VR-scoped install succeeds cleanly.
+    // 1b. Starting with fix.vr_right_eye_occlusion = off installs paused (relay gate 0, stock slot 0).
     edvr::vrOcclusionEyeTestReset();
     edvr::vrOcclusionEyeTestSetImage(img.base);
     edvr::vrOcclusionEyeTestSetVrProfile(true);
+    edvr::vrOcclusionEyeTestSetEnabled(false);
     edvr::vrOcclusionEyeInstall(false);
-    check(edvr::vrOcclusionEyeTestState().installed, "C5 VR-scoped install succeeds on build 334925 image");
+    check(edvr::vrOcclusionEyeTestState().installed && !edvr::vrOcclusionEyeTestState().enabled,
+          "C5 startup with fix.vr_right_eye_occlusion = off installs paused");
+
+    // 2. VR-scoped install with default on succeeds cleanly.
+    edvr::vrOcclusionEyeTestReset();
+    edvr::vrOcclusionEyeTestSetImage(img.base);
+    edvr::vrOcclusionEyeTestSetVrProfile(true);
+    edvr::vrOcclusionEyeTestSetEnabled(true);
+    edvr::vrOcclusionEyeInstall(false);
+    check(edvr::vrOcclusionEyeTestState().installed && edvr::vrOcclusionEyeTestState().enabled,
+          "C5 VR-scoped install succeeds enabled on build 334925 image");
     check(edvr::vrOcclusionEyeTestLineCount() == 1, "C5 install logs one live line");
 
     const auto callOccUpdate = reinterpret_cast<OccUpdateFn>(img.base + vo::kOccUpdateRva);
@@ -433,6 +460,23 @@ static void caseLiveHooksAndStubs() {
     check(edvr::vrOcclusionEyeTestState().liveRightBit == 0u, "C5 flat profile clears liveRightBit");
     check(runCopy(kRightBit, 0x00000001u) == 0x00000001u, "C5 flat profile leaves right eye untagged");
 
+    // Live off switch (fix.vr_right_eye_occlusion = off -> on): stops routing cleanly without restart.
+    edvr::vrOcclusionEyeTestSetVrProfile(true);
+    callOccUpdate(reinterpret_cast<uintptr_t>(renderer.data()));
+    check(edvr::vrOcclusionEyeTestState().liveRightBit == kRightBit, "C5 VR profile restores liveRightBit");
+    edvr::vrOcclusionEyeTestSetEnabled(false);
+    check(!edvr::vrOcclusionEyeTestState().enabled && edvr::vrOcclusionEyeTestState().liveRightBit == 0u,
+          "C5 live off switch clears enabled and liveRightBit immediately");
+    callOccUpdate(reinterpret_cast<uintptr_t>(renderer.data()));
+    check(edvr::vrOcclusionEyeTestState().liveRightBit == 0u, "C5 while off, occ_update bypasses detour and keeps liveRightBit 0");
+    check(runCopy(kRightBit, 0x00000001u) == 0x00000001u, "C5 while off, right eye is untagged (stock slot 0 behavior)");
+    check(callMapSlot(0, 0x00000001u) == 0u, "C5 while off, untagged right eye maps to stock slot 0");
+    edvr::vrOcclusionEyeTestSetEnabled(true);
+    callOccUpdate(reinterpret_cast<uintptr_t>(renderer.data()));
+    check(edvr::vrOcclusionEyeTestState().enabled && edvr::vrOcclusionEyeTestState().liveRightBit == kRightBit,
+          "C5 live on switch re-enables right-eye routing");
+    check(runCopy(kRightBit, 0x00000001u) == 0x80000001u, "C5 after live re-enable, right eye is tagged again");
+
     // Clean reset restores every patched byte verbatim.
     edvr::vrOcclusionEyeTestReset();
     check(std::memcmp(img.base + vo::kMapViewMaskToOccSlotRva, vo::kMapSlotHead, sizeof(vo::kMapSlotHead)) == 0,
@@ -452,8 +496,10 @@ static void caseWiring(const std::string& root) {
           "C6 device_hook.cpp installs vrOcclusionEye once with VR-scope gate");
     check(occurrences(device, "vrOcclusionEyePoll(stampMs());") == 1,
           "C6 device_hook.cpp polls vrOcclusionEye once a second");
-    check(!has(hook, "Config::") && !has(hook, "getBool(") && !has(ini, "vr_occlusion_eye"),
-          "C6 no toggle key: stereo right-eye occlusion fix is always on in VR");
+    check(has(hook, "getString(\"fix.vr_right_eye_occlusion\", \"on\")") &&
+              has(ini, "vr_right_eye_occlusion = on") &&
+              has(ini, "# ui: Right-eye occlusion culling | choices on, off | recommended on | live | menu"),
+          "C6 fix.vr_right_eye_occlusion defaults on in VR with live off switch in edup.ini and F8 Fixes menu");
     check(has(build, "\"src\\d3d11\\vr_occlusion_eye_hook.cpp\"") && occurrences(build, ":rig_vr_occlusion_eye_test") == 1,
           "C6 build.bat compiles the hook into d3d11.dll and registers this rig");
 }
