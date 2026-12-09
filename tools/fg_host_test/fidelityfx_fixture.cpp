@@ -34,7 +34,7 @@ DWORD WINAPI generateOnWorker(void*) { return workerCallback(&deferred, workerUs
 
 ffxReturnCode_t finishWorker() {
     if (!worker) return FFX_API_RETURN_OK;
-    if (WaitForSingleObject(worker, 1000) != WAIT_OBJECT_0) return FFX_API_RETURN_ERROR;
+    if (WaitForSingleObject(worker, 5000) != WAIT_OBJECT_0) return FFX_API_RETURN_ERROR;
     DWORD result = FFX_API_RETURN_ERROR;
     GetExitCodeThread(worker, &result);
     CloseHandle(worker);

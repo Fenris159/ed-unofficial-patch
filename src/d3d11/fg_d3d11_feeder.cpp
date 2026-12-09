@@ -1357,6 +1357,6 @@ void xessFgOnFootHudCount(XessFgOnFootHud what, const char* pair) {
     }
 }
 
-#endif  // EDVR_HAVE_XESS
+#endif  // EDVR_HAVE_XESS || EDVR_HAVE_STREAMLINE || EDVR_HAVE_FSR4
 
 }  // namespace edvr

@@ -236,7 +236,20 @@ bool FsrFgBackend::Configure(uint32_t id, bool enabled, bool withHud) {
     // The backbuffer already contains the HUD and menus; registering the UI
     // texture too would composite them twice. HOLD/FOLLOW is in that source.
     const auto result = s.api.configure(&s.context, &config.header);
-    if (result != FFX_API_RETURN_OK) { Fail("configure", result); return false; }
+    if (result != FFX_API_RETURN_OK) {
+        Fail("configure", result);
+        if (enabled) {
+            // A rejected update must not leave the previous frame enabled.
+            // The feeder will tear this presenter down after this Present.
+            config.frameGenerationEnabled = false;
+            config.frameGenerationCallback = nullptr;
+            config.frameGenerationCallbackUserContext = nullptr;
+            config.HUDLessColor = {};
+            s.api.configure(&s.context, &config.header);
+        }
+        s.enabled = false;
+        return false;
+    }
     s.enabled = enabled;
     return true;
 }

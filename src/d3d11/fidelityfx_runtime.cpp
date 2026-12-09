@@ -97,11 +97,12 @@ bool fidelityFxProviders(const FidelityFxApi& api, ID3D12Device* device, uint64_
     uint64_t count = 0;
     query.outputCount = &count;
     ffxReturnCode_t rc = api.query(nullptr, &query.header);
-    if (rc != FFX_API_RETURN_OK || count > 32) {
+    if (rc != FFX_API_RETURN_OK) {
         std::snprintf(why, size, "AMD provider count query failed (rc=%u, count=%llu)",
                       unsigned(rc), static_cast<unsigned long long>(count));
         return false;
     }
+    if (count > 32) count = 32;  // preserve the SR owner's bounded query
     if (!count) return true;
     std::array<uint64_t, 32> ids{};
     std::array<const char*, 32> names{};
@@ -109,11 +110,12 @@ bool fidelityFxProviders(const FidelityFxApi& api, ID3D12Device* device, uint64_
     query.versionIds = ids.data();
     query.versionNames = names.data();
     rc = api.query(nullptr, &query.header);
-    if (rc != FFX_API_RETURN_OK || count > capacity) {
+    if (rc != FFX_API_RETURN_OK) {
         std::snprintf(why, size, "AMD provider list query failed (rc=%u)", unsigned(rc));
         return false;
     }
-    for (size_t i = 0; i < static_cast<size_t>(count); ++i)
+    const uint64_t returned = count < capacity ? count : capacity;
+    for (size_t i = 0; i < static_cast<size_t>(returned); ++i)
         providers.push_back({ids[i], names[i] ? names[i] : ""});
     return true;
 }

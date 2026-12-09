@@ -67,7 +67,7 @@ void testBackendSelection() {
     check(selectFrameGeneration(dlss, xessOnly) == FgChoice::Off,
           "unsupported explicit DLSS leaves the game on plain presentation");
     check(selectFrameGeneration(settings("fsr", true, 1), xessOnly) == FgChoice::Off,
-          "explicit FSR stays unavailable until its backend is linked");
+          "an unsupported explicit FSR request leaves rendered presentation");
     const FgRequest automatic = settings("auto", false, 1, 4);
     check(automatic.generatedFrames == 3 && selectFrameGeneration(automatic, all) == FgChoice::Dlss,
           "Auto requests three generated frames and prefers supported DLSS");

@@ -34,9 +34,8 @@
 #include "d3d12_caps.h"
 #include "fidelityfx_runtime.h"
 // AMD's FidelityFX SDK v2.4.0 headers (the ffx-api: C descriptors over five exported functions), staged by the build under
-// <sdk>\include\FidelityFX\. ffx_api_loader.h is not used: it is a header of inline GetProcAddress calls that this file does by
-// hand, and it #pragma errors off Windows. The headers declare their functions dllexport; nothing here names those functions, it
-// takes the Pfn typedefs and resolves the exports from AMD's loader at run time.
+// <sdk>\include\FidelityFX\. fidelityfx_runtime owns the five dynamically resolved exports for SR and FG; this engine retains
+// its own version-selection and per-slot context policy. No imported SDK function is linked into the proxy.
 #pragma warning(push, 0)
 #include <FidelityFX/api/include/ffx_api.h>
 #include <FidelityFX/api/include/dx12/ffx_api_dx12.h>
@@ -307,9 +306,8 @@ struct State {
     std::array<FeatureSlot, kUpscalerSlots> slots;
     ~State() {
         // Normal shutdown has already destroyed every ffx context after the consumer fence. Release COM objects, which
-        // include nothing of AMD's, and close the handles. AMD's loader is deliberately left mapped: it has run a signed ML
-        // runtime on this process, its detach path has never been flown, and an unloaded-and-reloaded copy buys nothing a
-        // second LoadLibrary of the mapped one does not. d3d12.dll is the system's and is released as XeSS releases it.
+        // include nothing of AMD's, and close the handles. The shared runtime owner process-pins AMD's loader for SR and FG,
+        // including contexts retained after failed GPU drains. d3d12.dll is the system's and is released as XeSS releases it.
         for (FeatureSlot& slot : slots) slot.feature.reset();
         fence11.Reset();
         fence12.Reset();
