@@ -12,6 +12,7 @@
 #include "../common/log.h"
 #include "load_proc.h"
 
+#include <array>
 #include <atomic>
 #include <mutex>
 #include <string>
@@ -72,7 +73,7 @@ private:
 
     bool Load(char*, size_t);
     bool Emit(uint32_t, DlssFgPhase) noexcept;
-    sl::FrameToken* FrameToken(uint32_t);
+    sl::FrameToken* FindFrameToken(uint32_t);
     bool ApplyOptions(bool enabled);
     void Fail(const char*, unsigned);
 
@@ -85,6 +86,13 @@ private:
     ID3D12Device* device_ = nullptr;   // FgHost owns the native device
     std::mutex timingMutex_;
     DlssFgFrameOrder timing_;
+    struct TokenSlot {
+        uint32_t id = 0;
+        sl::FrameToken* token = nullptr;
+    };
+    std::array<TokenSlot, sl::MAX_FRAMES_IN_FLIGHT> tokens_{};
+    size_t nextToken_ = 0;
+    uint32_t sleepingFrame_ = 0;
     uint32_t renderFrame_ = 0, renderEngineFrame_ = 0;
     uint32_t presentationFrame_ = 0, presentMarkerFrame_ = 0;
     uint32_t desiredFrames_ = 1, appliedFrames_ = 1;
@@ -181,9 +189,9 @@ bool DlssFgBackend::Load(char* why, size_t size) {
 
 bool DlssFgBackend::Prepare(ID3D12Device* device, uint32_t width, uint32_t height, DXGI_FORMAT, char* why, size_t size) {
     if (const char* unavailable = dlssFgUnavailableReason(source_)) return refuse(why, size, unavailable);
-    if (!device || !width || !height) return refuse(why, size, "an isolated DX12 device and output size are required");
     if (!source_->AcquireFlatTiming()) return refuse(why, size, "flat timing admission was refused");
     leased_ = true;
+    if (!device || !width || !height) return refuse(why, size, "an isolated DX12 device and output size are required");
     if (!Load(why, size)) return false;
     device_ = device;
     LUID luid = device->GetAdapterLuid();
@@ -286,25 +294,40 @@ void DlssFgBackend::Fail(const char* operation, unsigned result) {
 
 bool DlssFgBackend::Failed() const { return failed_.load(); }
 
-sl::FrameToken* DlssFgBackend::FrameToken(uint32_t id) {
-    sl::FrameToken* frame = nullptr;
-    const auto result = token_(frame, &id);
-    if (result == sl::Result::eOk && frame) return frame;
-    Fail("frame token", unsigned(result));
+sl::FrameToken* DlssFgBackend::FindFrameToken(uint32_t id) {
+    for (const auto& slot : tokens_) {
+        if (slot.id == id && slot.token && uint32_t(*slot.token) == id) return slot.token;
+    }
     return nullptr;
 }
 
 bool DlssFgBackend::Emit(uint32_t id, DlssFgPhase phase) noexcept {
-    std::lock_guard lock(timingMutex_);
-    if (Failed() || !timing_.Accept(id, phase)) return false;
-    sl::FrameToken* frame = FrameToken(id);
-    if (!frame) return false;
+    std::unique_lock lock(timingMutex_);
+    if (Failed() || (sleepingFrame_ && (phase == DlssFgPhase::SimulationStart || sleepingFrame_ == id)) ||
+        !timing_.Accept(id, phase)) return false;
+    sl::FrameToken* frame = nullptr;
     if (phase == DlssFgPhase::SimulationStart) {
+        const auto tokenResult = token_(frame, &id);
+        if (tokenResult != sl::Result::eOk || !frame) {
+            Fail("frame token", unsigned(tokenResult));
+            return false;
+        }
+        tokens_[nextToken_] = {id, frame};
+        nextToken_ = (nextToken_ + 1) % tokens_.size();
+        // No new token can be allocated while the simulation thread paces.
+        // Rendering and presentation of earlier frames remain free to finish.
+        sleepingFrame_ = id;
+        lock.unlock();
         const auto result = sleep_(*frame);
+        lock.lock();
+        sleepingFrame_ = 0;
         if (result != sl::Result::eOk) {
             Fail("Reflex Sleep", unsigned(result));
             return false;
         }
+    } else {
+        frame = FindFrameToken(id);
+        if (!frame) return false;
     }
     constexpr sl::PCLMarker markers[] = {
         sl::PCLMarker::eSimulationStart, sl::PCLMarker::ePCLatencyPing, sl::PCLMarker::eSimulationEnd,
@@ -359,7 +382,7 @@ bool DlssFgBackend::TagRenderInputs(const FgRenderInputs& inputs) {
     // slGetNewFrameToken returns a borrowed slot in an SDK ring. Keep this
     // use in the same critical section as the engine marker calls.
     std::lock_guard lock(timingMutex_);
-    sl::FrameToken* token = FrameToken(frame.engineFrame);
+    sl::FrameToken* token = FindFrameToken(frame.engineFrame);
     if (!token) return false;
     auto result = constants_(constants, *token, viewport_);
     if (result != sl::Result::eOk) {
@@ -383,7 +406,7 @@ bool DlssFgBackend::TagRenderInputs(const FgRenderInputs& inputs) {
 FgPresentationTags DlssFgBackend::TagPresentation(const FgPresentationInputs& inputs) {
     if (Failed() || !inputs.list || inputs.frameId != renderFrame_) return {false, false};
     std::lock_guard lock(timingMutex_);
-    sl::FrameToken* token = FrameToken(renderEngineFrame_);
+    sl::FrameToken* token = FindFrameToken(renderEngineFrame_);
     if (!token) return {false, false};
     const sl::Extent extent{0, 0, inputs.width, inputs.height};
     sl::Resource hud = resource(inputs.hudless), ui = resource(inputs.uiTexture);
@@ -431,8 +454,10 @@ void DlssFgBackend::BeginPresent(uint32_t hostFrame, bool hasFrame) {
     presentMarkerFrame_ = 0;
     if (attached_ && hasFrame && source_->Frame(hostFrame, frame) && Emit(frame.engineFrame, DlssFgPhase::PresentStart))
         presentMarkerFrame_ = frame.engineFrame;
-    const bool enable = wanted_ && !Failed() && presentMarkerFrame_ && renderFrame_ == hostFrame &&
-                        renderEngineFrame_ == presentMarkerFrame_ && presentationFrame_ == hostFrame;
+    const bool complete = presentMarkerFrame_ && renderFrame_ == hostFrame &&
+                          renderEngineFrame_ == presentMarkerFrame_ && presentationFrame_ == hostFrame;
+    if (wanted_ && !complete) Fail("frame correlation at Present", hostFrame);
+    const bool enable = wanted_ && complete && !Failed();
     if (enable != enabled_ || (enable && desiredFrames_ != appliedFrames_)) ApplyOptions(enable);
 }
 

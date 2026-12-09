@@ -1101,6 +1101,7 @@ HRESULT xessFgPresent(IDXGISwapChain* hidden, UINT syncInterval, UINT flags) {
         submitToProxy(*b);
         span.finishVoid(0);
     }
+    checkBackend(*b);
     // A frame that cannot be copied is dropped (below), but one that never can again would freeze the window on the
     // last good image while the game runs on: after 30 in a row, the plain swap chain takes over.
     const unsigned droppedRun = b->routes.RecordCopy(copied);
@@ -1124,6 +1125,10 @@ HRESULT xessFgPresent(IDXGISwapChain* hidden, UINT syncInterval, UINT flags) {
         {selected && s.temporal, runtimeFlatProfile(), s.request.generatedFrames,
          selected ? "flat anti-aliasing is off" : "settings do not select the session's backend"});
     checkBackend(*b);
+    if (b->backendFailed && FAILED(result) && result != DXGI_ERROR_WAS_STILL_DRAWING) {
+        g_vendorSessionFailed = true;
+        fault(*b, "%s Present failed (0x%08X)", frameGenerationName(b->choice), unsigned(result));
+    }
     if (b->routes.Failed()) fallBack(*b);
     return result;
 }
@@ -1178,7 +1183,17 @@ HRESULT xessFgGetFullscreenState(BOOL* fullscreen, IDXGIOutput** target) {
 HRESULT xessFgResizeTarget(const DXGI_MODE_DESC* mode) {
     Bridge* b = g_bridge;
     IDXGISwapChain* shown = b ? presenter(*b) : nullptr;
-    return shown ? shown->ResizeTarget(mode) : DXGI_ERROR_INVALID_CALL;
+    if (!shown) return DXGI_ERROR_INVALID_CALL;
+    if (b->backendPause && !b->routes.FellBack()) {
+        pauseBackend(*b);
+        b->host.InvalidateEnableState();
+        if (b->routes.Failed()) {
+            fallBack(*b);
+            shown = presenter(*b);
+            if (!shown) return DXGI_ERROR_INVALID_CALL;
+        }
+    }
+    return shown->ResizeTarget(mode);
 }
 
 HRESULT xessFgGetContainingOutput(IDXGIOutput** output) {

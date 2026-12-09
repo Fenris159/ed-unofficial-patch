@@ -93,6 +93,18 @@ alongside the DLSS-G plugin.
 [NVIDIA's DLSS-G programming guide](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuideDLSS_G.md#80-integrate-sl-reflex),
 [NVIDIA's SDK build file](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/CMakeLists.txt#L85-L101)
 
+For a developer runtime test, put the six verified DLLs from the SDK's
+`bin\x64` folder in a `streamline` subdirectory beside ED-UP's graphics DLL.
+The backend opens the signed interposer from that directory and uses
+Streamline's manual DXGI factory proxy for the isolated DX12 presenter.
+The flat renderer already provides frame-matched depth, motion, HUD-less
+color and UI. DLSS-G still needs an engine timing source that can associate
+the real simulation, render submission and Present with one frame and own
+Reflex/PCL for that flat session. Until that source is available, choosing
+DLSS-G leaves the original presentation path active.
+[NVIDIA's manual hooking guide](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuideManualHooking.md),
+[NVIDIA's PCL guide](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuidePCL.md)
+
 NVIDIA's Streamline license permits distribution of covered material with its
 copyright and permission notices. The archive also carries third-party
 notices, an RTX SDK license and a Reflex SDK license. The RTX SDK license

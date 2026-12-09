@@ -7,6 +7,7 @@
 #include <cstring>
 
 #ifdef _WIN32
+#include "dlss_fg_backend.h"
 #include "fg_host.h"
 
 #include <memory>
@@ -210,6 +211,48 @@ void testBackendRollback() {
     }
     check(shutdowns == 2, "destruction does not stop the partial presenter again");
 }
+
+void testIsolatedFactories() {
+    unsigned shutdowns = 0, attempts = 0;
+    char why[200] = "";
+    FgHost first(std::make_unique<Backend>(shutdowns, attempts, false), "fg-host-test", "");
+    FgHost second(std::make_unique<Backend>(shutdowns, attempts, false), "fg-host-test", "");
+    for (FgHost* host : {&first, &second}) {
+        host->Prepare(nullptr, nullptr, 8, 8, DXGI_FORMAT_R8G8B8A8_UNORM, why, sizeof(why));
+        host->CreatePresenter(nullptr, 8, 8, DXGI_FORMAT_R8G8B8A8_UNORM, why, sizeof(why));
+    }
+    check(attempts == 2 && first.Factory() && second.Factory() && first.Factory() != second.Factory(),
+          "each presenter receives its own private DXGI factory");
+}
+
+class BusyTimingOwner final : public IDlssFgFrameSource {
+public:
+    bool AcquireFlatTiming() noexcept override { return false; }
+    bool Attach(void*, Emit, uint32_t) noexcept override { return false; }
+    void Detach() noexcept override {}
+    void Release(bool) noexcept override { timingOwned = false; }
+    bool Frame(uint32_t, DlssFgFrame&) noexcept override { return false; }
+    bool timingOwned = true;
+};
+
+void testDlssFailOpen() {
+    const HMODULE before = GetModuleHandleW(L"sl.interposer.dll");
+    char why[200] = "";
+    auto missing = makeDlssFgBackend(nullptr);
+    check(!missing->Prepare(nullptr, 8, 8, DXGI_FORMAT_R8G8B8A8_UNORM, why, sizeof(why)) &&
+              missing->MaxGeneratedFrames() == 0 && GetModuleHandleW(L"sl.interposer.dll") == before,
+          "missing engine timing fails open before loading the interposer");
+    missing->Shutdown();
+    BusyTimingOwner owner;
+    auto busy = makeDlssFgBackend(&owner);
+    const bool prepared = busy->Prepare(nullptr, 8, 8, DXGI_FORMAT_R8G8B8A8_UNORM, why, sizeof(why));
+    busy->Shutdown();
+#if defined(EDVR_HAVE_STREAMLINE) && EDVR_HAVE_STREAMLINE
+    check(std::strcmp(why, "flat timing admission was refused") == 0, "a busy timing owner refuses Streamline admission");
+#endif
+    check(!prepared && owner.timingOwned && GetModuleHandleW(L"sl.interposer.dll") == before,
+          "a refused session preserves the current Reflex/PCL owner and loads no interposer");
+}
 #endif
 
 }  // namespace
@@ -227,6 +270,8 @@ int main(int argc, char** argv) {
     testHandoff();
 #ifdef _WIN32
     testBackendRollback();
+    testIsolatedFactories();
+    testDlssFailOpen();
 #endif
     std::printf("fg_host_test: %u checks, %u failed\n", checks, failures);
     return failures ? 1 : 0;

@@ -677,9 +677,7 @@ void SettingsModel::refreshRows() {
         const std::string dotted = std::string(def.section) + "." + def.key;
         const char* kAbsent = "\x01";
         row.value = iniValue(m_text, dotted, kAbsent);
-        if (dotted == edvr::kFgSelectorKey && row.value == kAbsent) {
-            row.value = edvr::kFgAbsent;
-        } else if (row.value == kAbsent) {
+        if (row.value == kAbsent && dotted != edvr::kFgSelectorKey) {
             row.value = def.shipped;
             for (const auto& mv : kMovedSettings) {
                 if (!mv[0][0] || dotted != mv[1]) continue;

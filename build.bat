@@ -3160,9 +3160,9 @@ exit /b 0
 REM Backend lifecycle and routing without a game window or GPU.
 if not exist "%OBJ%\fghost" mkdir "%OBJ%\fghost"
 %CC% /nologo /O2 /MT /std:c++17 /EHsc /W4 /DWIN32_LEAN_AND_MEAN /DNOMINMAX ^
-    /D_CRT_SECURE_NO_WARNINGS /I"src\d3d11" /Fo"%OBJ%\fghost\\" ^
+    /D_CRT_SECURE_NO_WARNINGS %STREAMLINEFLAGS% /I"src\d3d11" /Fo"%OBJ%\fghost\\" ^
     /Fe"%OBJ%\fghost\fg_host_test.exe" "tools\fg_host_test\fg_host_test.cpp" ^
-    "src\d3d11\fg_host.cpp" "src\common\config.cpp" "src\common\log.cpp" ^
+    "src\d3d11\fg_host.cpp" "src\d3d11\dlss_fg_backend.cpp" "src\common\config.cpp" "src\common\log.cpp" ^
     /link /INCREMENTAL:NO kernel32.lib user32.lib advapi32.lib
 if errorlevel 1 ( echo [edup] ERROR: frame generation host test build failed & exit /b 1 )
 "%OBJ%\fghost\fg_host_test.exe" --self-test || exit /b 1
