@@ -34,10 +34,10 @@ void vrSsaaGateNoteSetterBefore(float before);
 // a call only when the passed, before or after value differs from the last one logged, up to a hard cap.
 void vrSsaaGateNoteSetterAfter(uintptr_t ctx, float passed, float after, float lo, float hi);
 
-// ui_panel_scale.cpp's getter thunk: true until the first getter result is logged.
+// ui_panel_scale.cpp's getter thunk: true until its first field observation is logged.
 bool vrSsaaGateGetterPending();
 
-// ui_panel_scale.cpp's getter thunk, once: the value Cobra used to size the scene.
+// ui_panel_scale.cpp's getter thunk, once: the current Supersampling field.
 void vrSsaaGateNoteGetter(float value);
 
 }  // namespace edvr

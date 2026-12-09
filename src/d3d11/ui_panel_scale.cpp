@@ -422,14 +422,15 @@ void setterAfterImpl(void* self, float passed) {
         moveFactorTo(cur);
 }
 
-void getterNoteImpl(void* self, float applied) {
+void getterNoteImpl(void* self) {
     uintptr_t ctx = 0;
     if (readGame(reinterpret_cast<const uint8_t*>(self) + kUiSsCtxFromThis, &ctx, sizeof(ctx))) {
         noteCtx(ctx);
         vrSsaaHoldNoteContext(ctx);
     }
     g_getterSeen.store(true, std::memory_order_relaxed);
-    if (ctx && vrSsaaGateGetterPending()) vrSsaaGateNoteGetter(applied);
+    float current = 0.0f;  // Log the field once; the getter itself returns Cobra's applied value unchanged.
+    if (ctx && vrSsaaGateGetterPending() && readFloatAt(ctx + kUiSsOffCur, &current)) vrSsaaGateNoteGetter(current);
 }
 
 // SEH around each (no destructors in any of them; a fault in the game's memory must not become the game's crash).
@@ -447,6 +448,7 @@ std::atomic<GetterFn> g_origGetter{nullptr};
 
 void setterBeforeThunk(void* self, float x) { setterBeforeImpl(self, x); }
 void setterAfterThunk(void* self, float x) { setterAfterImpl(self, x); }
+void getterNoteThunk(void* self, float) { getterNoteImpl(self); }
 void __fastcall hookedSetter(void* self, float x) {
     modeWatchHint(ModeHint::Setter);  // the mode watch re-reads Settings.xml now (mode_watch.h); the setter is how Supersampling is set
     x = vrSsaaHoldSetterValue(x);  // the shared Supersampling owner chooses the value used by Cobra and the panels
@@ -457,11 +459,8 @@ void __fastcall hookedSetter(void* self, float x) {
 }
 
 float __fastcall hookedGetter(void* self) {
-    // The getter reports the scale Cobra sized with. A pending menu or
-    // INI change takes effect when Cobra rebuilds the scene targets.
-    const float applied = g_origGetter.load(std::memory_order_acquire)(self);
-    guardedRun(getterNoteImpl, self, applied);
-    return applied;
+    guardedRun(getterNoteThunk, self, 0.0f);
+    return g_origGetter.load(std::memory_order_acquire)(self);
 }
 
 bool writeSlot(uint8_t* slot, uint64_t value) {
