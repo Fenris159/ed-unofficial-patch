@@ -7,7 +7,7 @@
 
 namespace edvr {
 
-// The flat resolver publishes unjittered CB rows 270..275 with the near
+// The flat resolver publishes unjittered CB rows 269..274 with the near
 // term used by its reversed-infinite depth. Rows 0..3 are origin-relative;
 // row 5 carries the world origin in the same metre units as the SR inputs.
 inline FgCameraParameters fgCameraParameters(const float (&rows)[6][4]) {
