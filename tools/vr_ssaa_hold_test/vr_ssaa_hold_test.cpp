@@ -202,6 +202,37 @@ void decideCases() {
     check(!copyHolds(false, 0, false, true, true, false, true, false), "block unreadable, flat, live, not arriving: no hold");
 }
 
+void flatScaleCases() {
+    using namespace edvr::ssaahold;
+    const auto configuredValue = [](const char* preset) { return flatRenderScaleValue(parseFlatRenderScale(preset), true, 0.75f); };
+    check(same(configuredValue("native"), 1.0f), "flat Native renders at display scale");
+    check(same(configuredValue("quality"), 0.6666667f), "flat Quality renders at two thirds");
+    check(same(configuredValue("balanced"), 0.58f), "flat Balanced renders at 58 percent");
+    check(same(configuredValue("performance"), 0.5f), "flat Performance renders at half scale");
+    check(same(configuredValue("ultra_performance"), 0.3333333f), "flat Ultra Performance renders at one third");
+    check(same(configuredValue("game"), 0.75f), "flat Game keeps the game's Supersampling");
+    check(same(configuredValue(""), 0.75f), "an omitted preset keeps the game's Supersampling");
+
+    constexpr float newGameValue = 1.25f;
+    check(same(flatRenderScaleValue(FlatRenderScale::Quality, true, newGameValue), 0.6666667f) &&
+          same(flatRenderScaleValue(FlatRenderScale::Quality, false, newGameValue), newGameValue),
+          "turning temporal AA off gives the next apply the game's latest Supersampling");
+    check(same(flatRenderScaleValue(FlatRenderScale::Game, true, newGameValue), newGameValue),
+          "reloading as Game returns the most recent game value");
+
+    check(flatScaleCopyRoute(true, true, true, 0) == FlatScaleCopyRoute::ActiveFlat,
+          "an active flat sizing pass uses its current flat settings");
+    check(flatScaleCopyRoute(false, true, true, 0) == FlatScaleCopyRoute::IncomingFlat,
+          "the 3D-off sizing pass uses incoming flat settings before profile commit");
+    check(flatScaleCopyRoute(true, true, true, 4) == FlatScaleCopyRoute::Game &&
+          copyHolds(true, 4, true, true, true, false, false, false),
+          "the 3D-on sizing pass keeps the VR 1.0 hold while the flat profile is still active");
+    check(flatScaleCopyRoute(true, true, false, 0) == FlatScaleCopyRoute::Game,
+          "an unreadable copy cannot activate flat scaling during a 3D-on apply");
+    check(flatScaleCopyRoute(false, false, true, 0) == FlatScaleCopyRoute::Game,
+          "a 3D-off apply with no flat in scope keeps the game's value");
+}
+
 void toastCases() {
     char buf[160] = {};
     const int n = edvr::ssaahold::formatHoldToast(buf, sizeof(buf), 0.85f);
@@ -537,15 +568,20 @@ void installCases() {
     check(!install("test: not found") && edvr::g_requestOrig == nullptr && edvr::g_installTarget == nullptr,
           "issue 124: an entry not found by signature is refused, nothing hooked");
     uint32_t missing = 0;
-    check(!edvr::vrWindowTrampolinesFound(&missing) && missing == edvr::kRequestRva,
+    check(!edvr::vrWindowTrampolinesFound(true, &missing) && missing == edvr::kRequestRva,
           "issue 124: the gate's check names the entry that was not found");
+    check(edvr::vrWindowTrampolinesFound(false, &missing),
+          "flat-only scope can hook the settings copy without a window-request target");
+    edvr::g_stubLost = edvr::kCopyRva;
+    check(!edvr::vrWindowTrampolinesFound(false, &missing) && missing == edvr::kCopyRva,
+          "flat-only scope refuses an unresolved settings-copy target");
     edvr::g_stubLost = 0;
     edvr::g_stubShift = kShift;
     check(!install("test: moved, bytes not there") && edvr::g_installTarget == nullptr,
           "issue 124: an entry found by signature whose bytes are not the pin is refused, nothing hooked");
     std::memcpy(image.data() + edvr::kRequestRva + kShift, edvr::kRequestBytes, sizeof(edvr::kRequestBytes));
     check(install("test: moved") && edvr::g_installTarget == static_cast<void*>(image.data() + edvr::kRequestRva + kShift) &&
-              edvr::vrWindowTrampolinesFound(&missing) && missing == 0,
+              edvr::vrWindowTrampolinesFound(true, &missing) && missing == 0,
           "issue 124: an entry found by signature on an unknown build is hooked at the address found");
     edvr::g_stubKnown = true;
     edvr::g_stubShift = 0;
@@ -566,6 +602,7 @@ int main(int argc, char** argv) {
     }
     parseCases();
     decideCases();
+    flatScaleCases();
     toastCases();
     displayConfigCases();
     windowFlatCases();
@@ -578,6 +615,6 @@ int main(int argc, char** argv) {
         return 1;
     }
     std::printf("PASS: %d vr ssaa hold checks (Settings.xml mode parse, held value by profile and mode, the toast, the display config "
-                "guard, the window request by profile, the install ordering)\n", g_checks);
+                "guard, the window request by profile, install ordering, flat render scale)\n", g_checks);
     return 0;
 }

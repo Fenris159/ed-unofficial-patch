@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 
 #include "../common/stereo_mode.h"
 
@@ -15,6 +16,45 @@ using edvr::parseStereoscopicMode;
 
 // The value the game's Supersampling is held at while Elite's 3D mode is on: HMD Image Quality is then the only render control.
 constexpr float kHeldValue = 1.0f;
+
+enum class FlatRenderScale { Game, Native, Quality, Balanced, Performance, UltraPerformance };
+enum class FlatScaleCopyRoute { Game, ActiveFlat, IncomingFlat };
+
+// Cobra converts the scale to pixel dimensions. Quality and Ultra Performance
+// use the exact fractions behind the nominal 0.67x and 0.33x labels.
+// A zero ratio leaves the game's Supersampling in control.
+constexpr float flatRenderScaleRatio(FlatRenderScale scale) {
+    switch (scale) {
+        case FlatRenderScale::Native: return 1.0f;
+        case FlatRenderScale::Quality: return 2.0f / 3.0f;
+        case FlatRenderScale::Balanced: return 0.58f;
+        case FlatRenderScale::Performance: return 0.5f;
+        case FlatRenderScale::UltraPerformance: return 1.0f / 3.0f;
+        case FlatRenderScale::Game: return 0.0f;
+    }
+    return 0.0f;
+}
+
+inline FlatRenderScale parseFlatRenderScale(std::string_view text) {
+    if (text == "native") return FlatRenderScale::Native;
+    if (text == "quality") return FlatRenderScale::Quality;
+    if (text == "balanced") return FlatRenderScale::Balanced;
+    if (text == "performance") return FlatRenderScale::Performance;
+    if (text == "ultra_performance") return FlatRenderScale::UltraPerformance;
+    return FlatRenderScale::Game;
+}
+
+inline float flatRenderScaleValue(FlatRenderScale scale, bool temporalEnabled, float requested) {
+    const float ratio = flatRenderScaleRatio(scale);
+    return temporalEnabled && ratio > 0.0f ? ratio : requested;
+}
+
+// The block's 3D mode leads the profile switch. During a 3D-off apply
+// the sizing pass can already need the incoming flat file's setting.
+inline FlatScaleCopyRoute flatScaleCopyRoute(bool activeFlat, bool flatAvailable, bool modeKnown, unsigned mode) {
+    if (!flatAvailable || !modeKnown || mode != 0) return FlatScaleCopyRoute::Game;
+    return activeFlat ? FlatScaleCopyRoute::ActiveFlat : FlatScaleCopyRoute::IncomingFlat;
+}
 
 // The one decision the loader and the setter both take. holdAllowed is the VR profile (the flat profile is never held); modeKnown
 // says Settings.xml's mode was read. Held only when all of that holds and the mode is not 0 (off).

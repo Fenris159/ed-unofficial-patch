@@ -50,12 +50,8 @@ constexpr PinnedEntry kCopy = {kCopyRva, kCopyBytes, sizeof(kCopyBytes)};
 // every field of the block the rewrite restores: +0x08, +0x10, +0x18, +0x20 (the kind), +0x24 and +0x25. The copy W reads its render
 // context at the first argument's +0x1180, the settings object at ctx+0x33C8 and the 3D mode at +0x30 of it (vr_ssaa_hold.cpp's copy
 // hold reads the same two). On an unknown build each must be found, or the gate's instruments and both hooks stand down.
-constexpr uint32_t kRequestFieldRvas[6] = {0x7E9EC4, 0x7E9EDF, 0x7E9F1F, 0x7E9E8D, 0x7E9F6B, 0x7E9F72};
-constexpr uint32_t kCopyFieldRvas[3] = {0x281E678, 0x281E67F, 0x281E68D};
-constexpr uint32_t kEntryRvas[11] = {kRequestRva, kCopyRva,
-                                     kRequestFieldRvas[0], kRequestFieldRvas[1], kRequestFieldRvas[2], kRequestFieldRvas[3],
-                                     kRequestFieldRvas[4], kRequestFieldRvas[5],
-                                     kCopyFieldRvas[0], kCopyFieldRvas[1], kCopyFieldRvas[2]};  // all (gameRvasFound)
+constexpr uint32_t kRequestRvas[] = {kRequestRva, 0x7E9EC4, 0x7E9EDF, 0x7E9F1F, 0x7E9E8D, 0x7E9F6B, 0x7E9F72};
+constexpr uint32_t kCopyRvas[] = {kCopyRva, 0x281E678, 0x281E67F, 0x281E68D};
 
 constexpr uint32_t kRewriteCap = 64;
 
@@ -331,8 +327,9 @@ uint64_t requestReplacement(void* a, void* b, void* c, void* d, void* e, void* f
     return result;
 }
 
-// The settings copy (W): the original copies the settings block into the render context; then the hold (vrSsaaHoldAfterCopy) reads
-// the copied value and, while VR is live, sets the field to 1.0. ctx is the first argument's +0x1180, read before the copy.
+// The settings copy (W): the original fills the render context, then the
+// Supersampling owner applies the VR hold or flat preset. The context is
+// read at the first argument's +0x1180 before the original call.
 uint64_t copyReplacement(void* a, void* b, void* c, void* d, void* e, void* f, void* g, void* h) {
     // Timed while the flat profile is active (cross_profile_cost.h inactiveFor): the read before the copy and the hold after it, not the copy.
     cross_profile::Probe probe = cross_profile::enterSite(cross_profile::Site::VrSettingsCopy,
@@ -448,11 +445,12 @@ bool installOne(const uint8_t* base, const PinnedEntry& entry, void* replacement
 
 // For vr_ssaa_gate.cpp's build check: whether gameRva finds both entries (always on build 334925); the first it does not in
 // *firstMissing.
-bool vrWindowTrampolinesFound(uint32_t* firstMissing) {
-    return gameRvasFound(kEntryRvas, sizeof(kEntryRvas) / sizeof(kEntryRvas[0]), firstMissing);
+bool vrWindowTrampolinesFound(bool includesVr, uint32_t* firstMissing) {
+    return gameRvasFound(kCopyRvas, sizeof(kCopyRvas) / sizeof(kCopyRvas[0]), firstMissing) &&
+           (!includesVr || gameRvasFound(kRequestRvas, sizeof(kRequestRvas) / sizeof(kRequestRvas[0]), firstMissing));
 }
 
-void vrWindowTrampolinesInstall() {
+void vrWindowTrampolinesInstall(bool includesVr) {
     static bool done = false;
     if (done) return;
     done = true;
@@ -461,14 +459,20 @@ void vrWindowTrampolinesInstall() {
         Log::get().note("vr window: trampolines off: the game module could not be found");
         return;
     }
-    g_installTickMs.store(GetTickCount64(), std::memory_order_release);
-    refreshUserSize();
-    const bool req = installOne(base, kRequest, reinterpret_cast<void*>(&requestReplacement),
-                                reinterpret_cast<void**>(&g_requestOrig), &g_requestHook, "0x7E9E50 (mode request)");
+    bool req = false;
+    if (includesVr) {
+        g_installTickMs.store(GetTickCount64(), std::memory_order_release);
+        refreshUserSize();
+        req = installOne(base, kRequest, reinterpret_cast<void*>(&requestReplacement),
+                         reinterpret_cast<void**>(&g_requestOrig), &g_requestHook, "0x7E9E50 (mode request)");
+    }
     const bool copy = installOne(base, kCopy, reinterpret_cast<void*>(&copyReplacement),
                                  reinterpret_cast<void**>(&g_copyOrig), &g_copyHook, "0x281E650 (settings copy)");
-    Log::get().note("vr window: trampolines: 0x7E9E50 (mode request, window rewrite) %s; 0x281E650 (settings copy, hold) %s; DisplaySettings %ux%u; the display config save is not held (its field layout is not proven)",
-                    req ? "installed" : "not installed", copy ? "installed" : "not installed", g_userW.load(), g_userH.load());
+    if (includesVr)
+        Log::get().note("vr window: trampolines: 0x7E9E50 (mode request, window rewrite) %s; 0x281E650 (settings copy, hold) %s; DisplaySettings %ux%u; the display config save is not held (its field layout is not proven)",
+                        req ? "installed" : "not installed", copy ? "installed" : "not installed", g_userW.load(), g_userH.load());
+    else
+        Log::get().note("flat render scale: settings copy relay %s", copy ? "installed" : "refused");
 }
 
 }  // namespace edvr
