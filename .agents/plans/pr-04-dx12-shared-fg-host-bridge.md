@@ -1,6 +1,6 @@
 # PR 4 (#363): refactor(dx12): extract shared DX12 frame-generation host and thin D3D11 feeder
 
-> **Draft scaffold (code-empty):** This branch starts from `upstream/development` (`951bb20d`) and currently contains only this agent working plan (zero production code changes). Collaborators and agents can commit directly on `refactor/dx12/shared-fg-host-bridge` and remove or finalize this file before marking the PR ready for review (`.agents/**` is `export-ignore`).
+> **Implementation draft.** The flat XeSS-SR producer and its launch gate remain in use. The DX12 host and D3D11 feeder run through the existing Present and resolve hooks.
 
 ## Scope & Goal
 
@@ -17,7 +17,7 @@ Core DX12 enabler: Layer 1 (`fg_host.h`/`fg_backend.h`, pure `ID3D12*` resources
 | PR 1 | #360 | `feat/dlss/preset-e-and-drs-override` | `development` | None (independent) | Draft scaffold (code-empty) |
 | PR 2 | #361 | `feat/upscaler/flat-exact-render-scales` | `development` | None (independent) | Draft scaffold (code-empty) |
 | PR 3 | #362 | `perf/dx11/215-flat-dlss-fast-gate` | `development` | None (independent; refs #215; requires 60s `flat_cpu_timing = on` capture first) | Draft scaffold (code-empty) |
-| PR 4 | **#363 (this PR)** | `refactor/dx12/shared-fg-host-bridge` | `development` | None (independent; **foundation branch for PR 5 (#364), PR 7 (#366), PR 9 (#368)**) | Draft scaffold (code-empty) |
+| PR 4 | **#363 (this PR)** | `refactor/dx12/shared-fg-host-bridge` | `development` | None (independent; **foundation branch for PR 5 (#364), PR 7 (#366), PR 9 (#368)**) | Implementation draft |
 | PR 5 | #364 | `feat/xess/decouple-fg-from-xess-sr` | `refactor/dx12/shared-fg-host-bridge` | Stacked on **PR 4 (#363)** (`refactor/dx12/shared-fg-host-bridge`) | Draft scaffold (code-empty) |
 | PR 6 | #365 | `chore/dlss/fetch-streamline-sdk` | `development` | None (independent; CODEOWNERS; **SDK prereq for PR 7 (#366)**) | Draft scaffold (code-empty) |
 | PR 7 | #366 | `feat/dlss/streamline-dlss-g-frame-gen` | `refactor/dx12/shared-fg-host-bridge` | Stacked on **PR 4 (#363)**; requires **PR 6 (#365)** (`chore/dlss/fetch-streamline-sdk`); coordinates with upstream `#271` (NVIDIA Reflex) | Draft scaffold (code-empty) |
@@ -26,8 +26,8 @@ Core DX12 enabler: Layer 1 (`fg_host.h`/`fg_backend.h`, pure `ID3D12*` resources
 
 ## Existing Owners to Reuse (`CODING_STANDARDS.md`: One Owner)
 
-- `src/d3d11/xess_engine.h` / `src/d3d11/xess_engine.cpp` (extract `xessBridgeOpen`, `xessBridgeMakeFence`, `xessBridgeShareTexture` to shared DX12 bridge owner)
-- `src/d3d11/xess_fg.h` / `src/d3d11/xess_fg.cpp` (split generic presenter/feeder/HUD-less host from Intel `xefgSwapChain*` / `xell*` backend calls)
+- `d3d11_dx12_bridge` owns adapter-matched device creation, NT texture and fence sharing, and keyed-mutex acquisition. XeSS-SR and the feeder use the same primitives. The SR adapter lends its existing queue with retained references.
+- `fg_host` owns the proxy and DXGI factory, frame IDs, input submission state, HOLD/FOLLOW policy, and the presented-frame tally. `xess_fg.cpp` owns the Intel runtime and implements `IFgBackend`. `fg_d3d11_feeder` owns the hidden and plain swap chains, D3D11 copies, shared surfaces, and the transfer command ring and fences.
 - `src/d3d11/xess_fg_hud_motion.h` & `src/d3d11/xess_fg_presented.h` (generalize pure HOLD/FOLLOW and presented-rate helpers for any FG backend)
 - `src/d3d11/device_hook.cpp`, `src/d3d11/flat_runtime.cpp`, `src/d3d11/flat_mono_resolve.cpp` (route through shared `FgHost` entry points, preserving `#341` `FlatComputeInternalScope` guards)
 
