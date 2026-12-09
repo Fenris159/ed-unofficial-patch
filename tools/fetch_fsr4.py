@@ -1,37 +1,37 @@
-"""Fetch and verify EDVR's pinned AMD FidelityFX (FSR 4.1.2) SDK subset.
+"""Fetch and verify ED-UP's pinned AMD FidelityFX SDK subset.
 
     python tools/fetch_fsr4.py [--dest DIR] [--dry-run]
     python tools/fetch_fsr4.py --verify DIR
     python tools/fetch_fsr4.py --self-test
 
-Downloads the ffx-api headers (loader, types, DX12, upscale), AMD's two signed
-D3D12 runtime DLLs (amd_fidelityfx_loader_dx12.dll, the one the app calls, and
-amd_fidelityfx_upscaler_dx12.dll, the FSR 4.1.2 provider beside it) and the
-SDK licence from AMD's official FidelityFX-SDK repository at one pinned commit
-(tag v2.4.0). Every file is checked against its pinned SHA-256 before it is
-installed. No import library is staged: EDVR loads the loader dynamically.
+Downloads the FidelityFX API, upscaling and DX12 frame generation C headers
+from AMD's official FidelityFX-SDK v2.4.0, along with the SDK licence and
+three signed DX12 DLLs. The shared loader discovers the FSR 4.1.2 upscaler
+and FSR Frame Generation 4.0.2 providers beside it. ED-UP loads the loader
+dynamically. Every file is checked against its pinned SHA-256 before staging.
 
 The repository stores the DLLs as ordinary git blobs (no Git LFS), so
 raw.githubusercontent.com serves the binaries themselves; the SHA-256 pins
 would refuse an LFS pointer file if that ever changed.
 
-Staged layout (ffx_upscale.h includes "../../api/include/ffx_api.h", so the
-relative structure under include\\FidelityFX is kept exactly):
+The staged headers keep their SDK-relative paths so their includes resolve:
 
     include\\FidelityFX\\api\\include\\{ffx_api.h, ffx_api_types.h, ffx_api_loader.h}
     include\\FidelityFX\\api\\include\\dx12\\ffx_api_dx12.h
     include\\FidelityFX\\upscalers\\include\\ffx_upscale.h
-    bin\\amd_fidelityfx_loader_dx12.dll, bin\\amd_fidelityfx_upscaler_dx12.dll
+    include\\FidelityFX\\framegeneration\\include\\{ffx_framegeneration.h, ffx_framegeneration_api_types.h}
+    include\\FidelityFX\\framegeneration\\include\\dx12\\ffx_api_framegeneration_dx12.h
+    bin\\amd_fidelityfx_{loader,upscaler,framegeneration}_dx12.dll
     LICENSE.txt                      (the SDK's docs/license.md)
 
 Default destination is %LOCALAPPDATA%\\EDUP\\fsr4-sdk, shared by checkouts;
 pass --dest third_party\\fsr4 for a self-contained checkout. If neither has a
 copy, build.bat reads one from the folder from before the rename,
-%LOCALAPPDATA%\\EDVR\\fsr4-sdk. --dry-run is strictly read-only. The SDK licence
-is included in the staged payload; this tool does not request or record licence
-acceptance. The licence opens with a binary-only redistribution grant and then lists the signed DLLs under MIT; it
-is ambiguous, so nothing here ships the DLLs in an installer or release
-package (design doc fsr-upscaler-design-2026-09-16.md, decision D8).
+%LOCALAPPDATA%\\EDVR\\fsr4-sdk. --dry-run is strictly read-only.
+
+Since the 2026-11-21 reversal of D8 (docs/fsr-upscaler-design-2026-09-16.md),
+release packages ship the unmodified AMD DLLs with the SDK licence and the
+launcher installs them. The DLLs retain AMD's Authenticode signatures.
 """
 import argparse
 import hashlib
@@ -50,7 +50,6 @@ URL = "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
 COMMIT = "7539ae8b6568ad29ed78a753404351daf3b5cca7"  # FidelityFX SDK v2.4.0 (tag v2.4.0, 2026-10-28)
 SDK_VERSION = "2.4.0"
 RUNTIME_VERSION = "FSR 4.1.2"  # amd_fidelityfx_upscaler_dx12.dll FileVersion 4.1.2.4555; the loader is 2.3.0.4555
-DLLS = ("bin/amd_fidelityfx_loader_dx12.dll", "bin/amd_fidelityfx_upscaler_dx12.dll")
 FILES = {
     "include/FidelityFX/api/include/ffx_api.h": (
         "Kits/FidelityFX/api/include/ffx_api.h",
@@ -67,16 +66,29 @@ FILES = {
     "include/FidelityFX/upscalers/include/ffx_upscale.h": (
         "Kits/FidelityFX/upscalers/include/ffx_upscale.h",
         "13091e7fe5fd9c82b1fb7c044b9f08f664d9653f599d2ea500738709236fca4d"),
+    "include/FidelityFX/framegeneration/include/ffx_framegeneration.h": (
+        "Kits/FidelityFX/framegeneration/include/ffx_framegeneration.h",
+        "bc78a18aa95f5157b4699b0602700592b624788c5bc55d1762cb46a1b6557ca1"),
+    "include/FidelityFX/framegeneration/include/ffx_framegeneration_api_types.h": (
+        "Kits/FidelityFX/framegeneration/include/ffx_framegeneration_api_types.h",
+        "396596af3df63310674e8036abd2ad0fcd061e61334e7a2c76653a2be3c686b4"),
+    "include/FidelityFX/framegeneration/include/dx12/ffx_api_framegeneration_dx12.h": (
+        "Kits/FidelityFX/framegeneration/include/dx12/ffx_api_framegeneration_dx12.h",
+        "8ddb1cb78f83caf3598509df4968e84c851504cd6c00d9923261a5fc2c7ef0ed"),
     "bin/amd_fidelityfx_loader_dx12.dll": (
         "Kits/FidelityFX/signedbin/amd_fidelityfx_loader_dx12.dll",
         "e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb"),
     "bin/amd_fidelityfx_upscaler_dx12.dll": (
         "Kits/FidelityFX/signedbin/amd_fidelityfx_upscaler_dx12.dll",
         "aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace"),
+    "bin/amd_fidelityfx_framegeneration_dx12.dll": (
+        "Kits/FidelityFX/signedbin/amd_fidelityfx_framegeneration_dx12.dll",
+        "e6843252f58b0341a0d80f6a20bc0d840643ee95bc48c22cac08745344577bb6"),
     "LICENSE.txt": (
         "docs/license.md",
         "410f9c138e766e846acf2dc93db768198def0293a017d7e3296815b451688dbe"),
 }
+DLLS = tuple(rel for rel in FILES if rel.endswith(".dll"))
 
 
 def default_dest():
@@ -231,9 +243,15 @@ def self_test():
         return (b"MZ" + b"\0" * (0x3C - 2) + struct.pack("<I", 0x40) +
                 b"\0" * (0x40 - 0x3C - 4) + b"PE\0\0" + struct.pack("<H", machine))
 
+    def verify_cli(dest):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = main(["--verify", dest])
+        return code, output.getvalue()
+
     # The production pins: well formed, one source and one destination per file, the licence staged under
     # its published name, and the include tree laid out the way ffx_upscale.h's own includes need.
-    expect("pins", len(FILES) == 8 and re.fullmatch(r"[0-9a-f]{40}", COMMIT) is not None,
+    expect("pins", len(FILES) == 12 and re.fullmatch(r"[0-9a-f]{40}", COMMIT) is not None,
            "unexpected file count or commit pin")
     expect("pin-digests", all(re.fullmatch(r"[0-9a-f]{64}", digest) for _s, digest in FILES.values()),
            "a pinned digest is not 64 lowercase hex digits")
@@ -244,6 +262,12 @@ def self_test():
            "include/FidelityFX/api/include/ffx_api.h" in FILES and
            "include/FidelityFX/api/include/dx12/ffx_api_dx12.h" in FILES,
            "the staged layout lost a file the engine includes")
+    fg_dll = "bin/amd_fidelityfx_framegeneration_dx12.dll"
+    fg_headers = (
+        "include/FidelityFX/framegeneration/include/ffx_framegeneration.h",
+        "include/FidelityFX/framegeneration/include/ffx_framegeneration_api_types.h",
+        "include/FidelityFX/framegeneration/include/dx12/ffx_api_framegeneration_dx12.h",
+    )
 
     with tempfile.TemporaryDirectory(prefix="edvr-fetch-fsr4-") as base:
         fixtures = {rel: (pe_fixture() if rel in DLLS else b"fixture:" + rel.encode()) for rel in FILES}
@@ -255,8 +279,12 @@ def self_test():
                 FILES[rel] = (source, sha256_bytes(data))
             by_source = {src: fixtures[rel] for rel, (src, _h) in FILES.items()}
             dest = os.path.join(base, "install")
-            code = fetch(dest, downloader=lambda source: by_source[source])
-            expect("staging", code == 0 and not verify(dest, quiet=True), "valid fixture did not stage")
+            responses = {"%s/%s/%s" % (URL, COMMIT, source): data for source, data in by_source.items()}
+            with mock.patch("urllib.request.urlopen", side_effect=lambda req, **_kw: io.BytesIO(responses[req.full_url])):
+                code = main(["--dest", dest])
+            expect("staging", code == 0 and main(["--verify", dest]) == 0, "valid fixture did not stage and verify")
+            expect("staged-frame-generation", all((Path(dest) / rel).is_file() for rel in (*fg_headers, fg_dll)),
+                   "the public DX12 frame-generation headers and DLL did not stage")
             expect("staged-include-tree",
                    (Path(dest) / "include/FidelityFX/upscalers/include" / "../../api/include/ffx_api.h").is_file(),
                    "ffx_upscale.h's ../../api/include/ffx_api.h does not resolve in the staged tree")
@@ -267,27 +295,43 @@ def self_test():
                 fixtures["include/FidelityFX/upscalers/include/ffx_upscale.h"])
             for dll in DLLS:
                 Path(dest, dll).write_bytes(b"wrong runtime")
-                expect("corrupt-" + dll, bool(verify(dest, quiet=True)), "corrupt %s passed" % dll)
+                code, output = verify_cli(dest)
+                expect("corrupt-" + dll, code == 2 and dll + " SHA-256" in output,
+                       "verification accepted a runtime with the wrong hash")
                 Path(dest, dll).write_bytes(fixtures[dll])
             Path(dest, "LICENSE.txt").unlink()
             expect("missing-licence", bool(verify(dest, quiet=True)), "a missing licence passed")
             Path(dest, "LICENSE.txt").write_bytes(fixtures["LICENSE.txt"])
             expect("restored", not verify(dest, quiet=True), "restoring every file did not verify")
 
+            # An SDK with valid upscaling files and no frame-generation DLL must be refetched.
+            if fg_dll in fixtures:
+                fg_path = Path(dest, fg_dll)
+                fg_path.unlink()
+                code, output = verify_cli(dest)
+                expect("missing-fg", code == 2 and "missing:" in output and fg_path.name in output,
+                       "verification accepted an old SDK with no frame-generation DLL")
+                fg_path.write_bytes(fixtures[fg_dll])
+
             # A DLL whose hash matches its pin but that is not an x64 PE image must still be refused.
             x86 = pe_fixture(0x14C)
-            FILES[DLLS[1]] = (FILES[DLLS[1]][0], sha256_bytes(x86))
-            Path(dest, DLLS[1]).write_bytes(x86)
-            expect("x86-runtime", any("not x64" in p for p in verify(dest, quiet=True)),
-                   "a pinned x86 runtime passed verification")
             x86_dest = os.path.join(base, "x86")
-            try:
-                fetch(x86_dest, downloader=lambda source: x86 if source == FILES[DLLS[1]][0] else by_source[source])
-                expect("x86-fetch", False, "an x86 runtime was staged")
-            except ValueError:
-                expect("x86-fetch", not os.path.exists(x86_dest), "an x86 fetch left a destination")
-            FILES[DLLS[1]] = (FILES[DLLS[1]][0], sha256_bytes(fixtures[DLLS[1]]))
-            Path(dest, DLLS[1]).write_bytes(fixtures[DLLS[1]])
+            for dll in ("bin/amd_fidelityfx_upscaler_dx12.dll", fg_dll):
+                if dll not in fixtures:
+                    continue
+                source, digest = FILES[dll]
+                FILES[dll] = (source, sha256_bytes(x86))
+                Path(dest, dll).write_bytes(x86)
+                code, output = verify_cli(dest)
+                expect("x86-verify-" + dll, code == 2 and dll + " is not x64" in output,
+                       "a pinned x86 runtime passed verification")
+                try:
+                    fetch(x86_dest, downloader=lambda name: x86 if name == source else by_source[name])
+                    expect("x86-fetch-" + dll, False, "an x86 runtime was staged")
+                except ValueError:
+                    expect("x86-fetch-" + dll, not os.path.exists(x86_dest), "an x86 fetch left a destination")
+                FILES[dll] = (source, digest)
+                Path(dest, dll).write_bytes(fixtures[dll])
 
             bad_dest = os.path.join(base, "failed")
 
@@ -339,6 +383,8 @@ def self_test():
                     contextlib.redirect_stdout(output):
                 code = main(["--dry-run", "--dest", dry_dest])
             expect("dry-run-cli", code == 0 and not os.path.exists(dry_parent), "--dry-run through main() wrote or fetched")
+            expect("dry-run-fg", all("Would stage " + rel in output.getvalue() for rel in (*fg_headers, fg_dll)),
+                   "the dry-run plan omits a frame-generation file")
         finally:
             FILES.clear()
             FILES.update(saved_files)
