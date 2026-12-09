@@ -86,7 +86,7 @@ inline constexpr bool keepFrameGeneration(FgRequest request, FgChoice installed)
 }
 
 inline constexpr uint32_t clampGeneratedFrames(uint32_t requested, uint32_t runtimeMaximum) {
-    return std::min(requested, runtimeMaximum);
+    return (std::min)(requested, runtimeMaximum);
 }
 
 inline bool isFrameGenerationKey(std::string_view key) {
