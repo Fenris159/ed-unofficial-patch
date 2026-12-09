@@ -7,9 +7,10 @@ namespace edvr {
 
 inline FgRequest configuredFrameGeneration(const Config& config) {
     return readFrameGeneration(
-        [&config](const char* key, const char* def) { return config.getString(key, def); },
-        [&config](const char* key, bool def) { return config.getBool(key, def); },
-        [&config](const char* key, int def, int lo, int hi) { return config.getIntInRange(key, def, lo, hi); });
+        config.getString("fix.frame_generation", kFgAbsent),
+        [&config](bool def) { return config.getBool("fix.xess_frame_generation", def); },
+        [&config](int def, int lo, int hi) { return config.getIntInRange("fix.xess_generated_frames", def, lo, hi); },
+        [&config](int def, int lo, int hi) { return config.getIntInRange("fix.frame_generation_multiplier", def, lo, hi); });
 }
 
 }  // namespace edvr

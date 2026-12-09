@@ -437,14 +437,16 @@ std::string dottedOf(const MenuRowDef& d) {
 bool menuRowControlsPages(const MenuRowDef& d) {
     // The DLSS preset, DittoSR's rows and the XeSS Frame Generation rows come and go with these choices.
     return strcmp(d.section, "fix") == 0 &&
-        (strcmp(d.key, "temporal_aa") == 0 || strcmp(d.key, "xess_frame_generation") == 0);
+        (strcmp(d.key, "temporal_aa") == 0 || strcmp(d.key, "xess_frame_generation") == 0 ||
+         strcmp(d.key, "frame_generation") == 0);
 }
 
 std::string rowValue(const MenuRowDef& d) {
     if (runtimeFlatProfile() && strcmp(d.section, "fix") == 0 &&
         strcmp(d.key, "temporal_aa") == 0)
         return Config::get().requestedTemporalMode();
-    return Config::get().getString(dottedOf(d).c_str(), d.shipped);
+    const std::string key = dottedOf(d);
+    return Config::get().getString(key.c_str(), key == kFgSelectorKey ? kFgAbsent : d.shipped);
 }
 
 bool flatDlssSelected() {
@@ -624,7 +626,12 @@ bool dittoRowRefused(const MenuRowDef& d, const char** why) {
     return true;
 }
 
-bool xessFgToggleOn() { return boolOf(shownValue("fix", "xess_frame_generation"), false); }
+FgChoice shownFrameGenerationChoice() {
+    return frameGenerationChoice(shownValue("fix", "frame_generation"),
+                                 boolOf(shownValue("fix", "xess_frame_generation"), false));
+}
+
+bool xessFgToggleOn() { return shownFrameGenerationChoice() == FgChoice::Xess; }
 
 bool xessFgToggleRowDisabled() { return xessFgToggleRowDim(runtimeFlatProfile(), flatAntiAliasingIsXess()); }
 
@@ -1377,6 +1384,8 @@ std::string switchWord(const MenuRowDef& d, const std::string& value) {
 }
 
 std::string displayValue(const MenuRowDef& d, const std::string& v) {
+    if (strcmp(d.section, "fix") == 0 && strcmp(d.key, "frame_generation") == 0 && v == kFgAbsent)
+        return "Legacy XeSS settings";
     if (strcmp(d.section, "fix") == 0 && strcmp(d.key, "temporal_aa") == 0 && _stricmp(v.c_str(), "dlaa") == 0) {
         return "DLAA"; // explicit legacy 1:1 mode, even below HMD Quality 1
     }
@@ -1811,6 +1820,7 @@ void stopWriter() {
 // DLSS preset, DittoSR's rows, and the XeSS Frame Generation rows. Omitted until their parent is the selected value.
 bool menuDependentRowHidden(const MenuRowDef& d) {
     if (strcmp(d.section, "fix") != 0) return false;
+    if (frameGenerationRowHidden(dottedOf(d), shownValue("fix", "frame_generation"))) return true;
     return aaDependentRowHidden(d.key, shownValue("fix", "temporal_aa").c_str(), xessFgToggleOn());
 }
 
@@ -2593,17 +2603,20 @@ void buildFlatStatus(MenuContent& c) {
     in.sceneKnown = flatRuntimeSceneSizes(&in.renderW, &in.renderH, &in.sceneOutW, &in.sceneOutH);
 
     // Frame generation, from the same rule the rows' restart marks follow (menu_restart.h).
+    const bool legacyFg = shownValue("fix", "frame_generation") == kFgAbsent;
+    const char* fgKey = legacyFg ? "xess_frame_generation" : "frame_generation";
     int fgDef = -1;
     for (int i = 0; i < kRowDefCount && fgDef < 0; ++i)
-        if (strcmp(kMenuRows[i].section, "fix") == 0 && strcmp(kMenuRows[i].key, "xess_frame_generation") == 0) fgDef = i;
+        if (strcmp(kMenuRows[i].section, "fix") == 0 && strcmp(kMenuRows[i].key, fgKey) == 0) fgDef = i;
     const RestartState fgState = fgDef >= 0 ? rowConditionalState(fgDef) : RestartState::NotPending;
     const char* fgProblem = xessFgProblem();
     in.fgProblem = fgProblem ? fgProblem : "";
     in.fgExclusiveFullscreen = xessFgExclusiveFullscreen();
-    if (!xessFgToggleOn()) in.fg = FlatFgState::Off;
-    else if (fgState == RestartState::Stopped) in.fg = FlatFgState::Stopped;
-    else if (fgState == RestartState::PendingRestart) in.fg = FlatFgState::NextLaunch;
-    else if (!xessFgBridged()) in.fg = FlatFgState::NeedsXess;
+    if (shownFrameGenerationChoice() == FgChoice::Off) in.fg = FlatFgState::Off;
+    else if (fgDef >= 0 && rowWaiting(fgDef)) in.fg = FlatFgState::NextLaunch;
+    else if (fgState == RestartState::Stopped || (!legacyFg && !xessFgBridged() && fgProblem)) in.fg = FlatFgState::Stopped;
+    else if (!xessFgBridged()) in.fg = legacyFg || shownFrameGenerationChoice() == FgChoice::Xess
+        ? FlatFgState::NeedsXess : FlatFgState::NextLaunch;
     else if (xessFgActiveGeneratedFrames() > 0) {
         in.fg = FlatFgState::On;
         in.fgFactor = 1 + xessFgActiveGeneratedFrames();

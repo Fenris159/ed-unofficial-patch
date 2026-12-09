@@ -631,6 +631,9 @@ const char* xessFgDebugViewUnavailable() {
 
 #else
 
+std::unique_ptr<IFgBackend> makeXessFgBackend() { return {}; }
+void xessFgNoteVendor(IUnknown*) {}
+
 void xessFgDebugViewUnbridged() {
     const DebugViewSetting& s = debugViewSetting();
     const fgdebug::Step st = fgdebug::step(g_debugTracker, s.view, s.known, 0, fgdebug::Blocked::NoSdk);

@@ -1,5 +1,6 @@
 #include "fg_d3d11_handoff.h"
 #include "fg_frame_sequence.h"
+#include "dlss_fg_timing.h"
 #include "../../src/common/frame_generation_policy.h"
 
 #include <cstdio>
@@ -25,12 +26,10 @@ void check(bool ok, const char* what) {
 
 FgRequest settings(const char* selector, bool legacyOn, int legacyFrames, int multiplier = 0) {
     return readFrameGeneration(
-        [&](const char*, const char* def) { return std::string(selector ? selector : def); },
-        [&](const char*, bool) { return legacyOn; },
-        [&](const char* key, int def, int lo, int hi) {
-            const int value = std::strcmp(key, "fix.frame_generation_multiplier") == 0 ? multiplier : legacyFrames;
-            return value ? std::clamp(value, lo, hi) : def;
-        });
+        selector ? selector : kFgAbsent,
+        [&](bool) { return legacyOn; },
+        [&](int def, int lo, int hi) { return legacyFrames ? std::clamp(legacyFrames, lo, hi) : def; },
+        [&](int def, int lo, int hi) { return multiplier ? std::clamp(multiplier, lo, hi) : def; });
 }
 
 void testBackendSelection() {
@@ -63,6 +62,29 @@ void testBackendSelection() {
     check(clampGeneratedFrames(3, 1) == 1 && clampGeneratedFrames(3, 3) == 3 &&
               clampGeneratedFrames(3, 0) == 0,
           "generated frames obey the runtime maximum, including no support");
+    check(!frameGenerationRowHidden("fix.xess_frame_generation", kFgAbsent) &&
+              frameGenerationRowHidden("fix.xess_generated_frames", "off") &&
+              frameGenerationRowHidden("fix.frame_generation_multiplier", kFgAbsent) &&
+              !frameGenerationRowHidden("fix.frame_generation_multiplier", "auto"),
+          "the active schema owns the settings shown in both panels");
+}
+
+void testDlssTiming() {
+    using Phase = DlssFgPhase;
+    DlssFgFrameOrder order;
+    check(!order.Accept(11, Phase::PresentStart), "Present cannot manufacture a simulation frame");
+    check(order.Accept(11, Phase::SimulationStart), "the first simulation entry can pace frame 11");
+    check(!order.Accept(11, Phase::SimulationStart), "re-entering the same simulation frame cannot Sleep twice");
+    check(order.Accept(11, Phase::InputPing) && !order.Accept(11, Phase::InputPing),
+          "one input ping can be attributed to the admitted frame");
+    check(order.Accept(11, Phase::SimulationEnd) && order.Accept(11, Phase::RenderStart) &&
+              order.Accept(12, Phase::SimulationStart),
+          "the next simulation can start with the previous render still in flight");
+    check(!order.Accept(12, Phase::PresentStart) && !order.Accept(11, Phase::PresentStart),
+          "neither an unrelated simulation nor an unfinished render can supply Present markers");
+    check(order.Accept(11, Phase::RenderEnd) && order.Accept(11, Phase::PresentStart) &&
+              order.Accept(11, Phase::PresentEnd) && !order.Accept(11, Phase::PresentEnd),
+          "the completed render supplies one matched pair of Present markers");
 }
 
 void testSubmittedTags() {
@@ -188,6 +210,7 @@ int main(int argc, char** argv) {
     }
     testSubmittedTags();
     testBackendSelection();
+    testDlssTiming();
     testFallback();
     testHandoff();
 #ifdef _WIN32

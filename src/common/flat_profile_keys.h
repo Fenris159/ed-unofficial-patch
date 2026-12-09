@@ -154,7 +154,7 @@ inline bool flatProfileReadsKey(const char* key) {
 // The keys only the flat profile reads: the VR profile ignores them, so VR's Hotkeys page does not list them and VR's duplicate check does not count them
 // (hotkey_capture.cpp hotkeyPageRows, menu.cpp collectOtherHotkeys). Dotted "section.key"; a null key is not one.
 inline bool flatProfileOnlyKey(const char* key) {
-    return key && std::strcmp(key, "hotkey.monitor_panel") == 0;
+    return key && (std::strcmp(key, "hotkey.monitor_panel") == 0 || isFrameGenerationKey(key));
 }
 
 }  // namespace edvr

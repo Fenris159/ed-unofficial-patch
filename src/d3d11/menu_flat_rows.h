@@ -43,6 +43,8 @@ inline constexpr FlatPageRow kFlatPageRows[] = {
     // row dimmed as well while the toggle is off. The tab's order is edvr.ini's: they sit under the DLSS preset row there.
     {"fix", "xess_frame_generation", FlatRowRead::Allowlist},
     {"fix", "xess_generated_frames", FlatRowRead::Allowlist},
+    {"fix", "frame_generation", FlatRowRead::Allowlist},
+    {"fix", "frame_generation_multiplier", FlatRowRead::Allowlist},
     {"fix", "render_sharpness",  FlatRowRead::Allowlist},
     {"fix", "ui_quality",        FlatRowRead::Allowlist},
     // HUD Anti-Aliasing (2026-10-24), directly under UI quality: flat only. Its `menu flat_performance` token (tools\gen_settings_schema.py) is a page VR's

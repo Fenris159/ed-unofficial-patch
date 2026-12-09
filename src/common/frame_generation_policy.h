@@ -36,6 +36,16 @@ inline FgChoice parseFrameGeneration(std::string value) {
     return FgChoice::Off;
 }
 
+inline FgChoice frameGenerationChoice(const std::string& selector, bool legacyOn) {
+    if (selector == kFgAbsent) return legacyOn ? FgChoice::Xess : FgChoice::Off;
+    return parseFrameGeneration(selector);
+}
+
+inline bool frameGenerationRowHidden(std::string_view key, const std::string& selector) {
+    if (key == kFgMultiplierKey) return selector == kFgAbsent || parseFrameGeneration(selector) == FgChoice::Off;
+    return selector != kFgAbsent && (key == kFgLegacyToggleKey || key == kFgLegacyFramesKey);
+}
+
 struct FgRequest {
     FgChoice choice = FgChoice::Off;
     uint32_t generatedFrames = 1;
@@ -44,15 +54,15 @@ struct FgRequest {
 
 // The config/UI reader supplies its usual getters. Keep the legacy boolean
 // and integer parsing in those getters, including the legacy 1..3 clamp.
-template<class ReadString, class ReadBool, class ReadInt>
-FgRequest readFrameGeneration(ReadString readString, ReadBool readBool, ReadInt readInt) {
-    std::string selector = readString(kFgSelectorKey, kFgAbsent);
+template<class ReadLegacyToggle, class ReadLegacyFrames, class ReadMultiplier>
+FgRequest readFrameGeneration(std::string selector, ReadLegacyToggle readLegacyToggle, ReadLegacyFrames readLegacyFrames,
+                              ReadMultiplier readMultiplier) {
     if (selector == kFgAbsent) {
-        return {readBool(kFgLegacyToggleKey, false) ? FgChoice::Xess : FgChoice::Off,
-                static_cast<uint32_t>(readInt(kFgLegacyFramesKey, 1, 1, 3)), true};
+        return {frameGenerationChoice(selector, readLegacyToggle(false)),
+                static_cast<uint32_t>(readLegacyFrames(1, 1, 3)), true};
     }
     return {parseFrameGeneration(std::move(selector)),
-            static_cast<uint32_t>(readInt(kFgMultiplierKey, 2, 2, 4) - 1), false};
+            static_cast<uint32_t>(readMultiplier(2, 2, 4) - 1), false};
 }
 
 struct FgCandidates {
