@@ -92,7 +92,9 @@ def verify(dest):
         try:
             with (dest / name).open("rb") as stream:
                 check_file(name, stream)
-        except (OSError, ValueError) as error:
+        except OSError as error:
+            problems.append(f"{name}: {error}")
+        except ValueError as error:
             problems.append(str(error))
     return problems
 
