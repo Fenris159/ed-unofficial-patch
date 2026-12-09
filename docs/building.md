@@ -70,10 +70,11 @@ signature and no signing step touches them.
 python tools\fetch_streamline.py
 ```
 
-The fetcher verifies NVIDIA's Streamline 2.14.16 x64 release archive and keeps
-the headers, license notices and production `sl.interposer.dll`,
-`sl.common.dll`, `sl.dlss_g.dll` and `sl.pcl.dll`. Each staged file has its
-own SHA-256 pin, and the DLLs must be x64 PE images. The default destination is
+The fetcher verifies NVIDIA's Streamline 2.14.16 x64 release archive and stages
+28 files. The subset includes headers, license notices, and six production
+DLLs: `sl.interposer.dll`, `sl.common.dll`, `sl.dlss_g.dll`, `sl.pcl.dll`,
+`sl.reflex.dll`, and `nvngx_dlssg.dll`. Each staged file has its own SHA-256
+pin, and the DLLs must be x64 PE images. The default destination is
 `%LOCALAPPDATA%\EDUP\streamline-sdk`. Use `--dest third_party\streamline`
 for a checkout-local copy or `EDUP_STREAMLINE_SDK` to point the build at an
 existing copy. `--verify DIR` checks a copy without downloading, and
@@ -83,9 +84,14 @@ existing copy. `--verify DIR` checks a copy without downloading, and
 The build verifies the selected copy before setting `EDVR_HAVE_STREAMLINE=1`.
 If automatic lookup finds no SDK or `EDUP_STREAMLINE_SDK=none` is set, the
 build sets `EDVR_HAVE_STREAMLINE=0`. A selected SDK that fails verification
-stops the build. The four-DLL subset is a build dependency. NVIDIA lists
-`nvngx_dlssg.dll` as an additional DLSS-G runtime dependency.
-[NVIDIA's SDK build file](https://github.com/NVIDIA-RTX/Streamline/blob/625db07d4bca5abc67d781c42af7e7fb0761f1b6/CMakeLists.txt#L99-L101)
+stops the build. Earlier four-DLL caches fail verification because they lack
+`sl.reflex.dll` and `nvngx_dlssg.dll`. The fetcher leaves those caches intact.
+Use a fresh `--dest` and point `EDUP_STREAMLINE_SDK` at it.
+
+NVIDIA requires Streamline Reflex for DLSS-G and lists `nvngx_dlssg.dll`
+alongside the DLSS-G plugin.
+[NVIDIA's DLSS-G programming guide](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuideDLSS_G.md#80-integrate-sl-reflex),
+[NVIDIA's SDK build file](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/CMakeLists.txt#L85-L101)
 
 NVIDIA's Streamline license permits distribution of covered material with its
 copyright and permission notices. The archive also carries third-party
