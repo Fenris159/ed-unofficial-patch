@@ -48,10 +48,14 @@
     `DF3503CD -> 2A6B42C6`; structural shortlist `109EC520C264F17A` /
     `476BFE0758D13373`) and `F8D8A92E96419901` (`kHoloIconCore` VS; structural
     pair `855D6B4132A573C7` / `A7D3B388586A8A90`).
-- **Full before/after lookup:** see `docs/build-337337-hash-changes.md` for
-  all `290` known `334925 -> 337337` hash shifts (`46` pending + `1` proven
-  interface rewrite + `13` PR #396 + `230` on `development`) and all `22`
-  newly confirmed-unchanged hashes.
+- **Scope & lookup (`docs/build-337337-hash-changes.md`):** covers the
+  retarget delta (`290` `src/` shifts: `46` pending + `1` interface rewrite +
+  `13` PR #396 + `230` on `development`; `22` newly confirmed unchanged) — not
+  the `149` hashes already unchanged on PR #396 or all `8,155` stock shaders.
+- **External live corroboration & trace-only addendum:** `164/164` externally
+  reported live 337337 PS hashes and sizes match the stock corpus (`37`
+  already unchanged in `src/`, `0` `src/` gaps) and add `7` trace-only `cb1`
+  PS pairs (`174` unsupported events in `tools/flat_temporal_test/traces/`).
 
 ---
 
@@ -356,6 +360,61 @@ unchanged on 337337 are listed in the unchanged table above.)
 | `src/d3d11/flat_projection_recipes.h` / `srv_turret_math.h` | L92 | `8C08EB252B0F6095` | Radar disc PS paired with `DF3503CD07F9B10C -> 2A6B42C61152A2B2`. Frontier rewrote the interface to consume `__USER_RADAR_LOCALKEY_COLOUR` and changed ring tint to `5.26`; structural build-337337 shortlist is **`109EC520C264F17A`** (no-loop, 48 instr) / **`476BFE0758D13373`** (contact-loop, 83 instr). Capture live in a 337337 cockpit/SRV flight to confirm exact runtime hash(es); do not promote without capture. |
 | `src/d3d11/holo_families.h` | L35 | `F8D8A92E96419901` | Radar star icon core VS (`kHoloIconCore`, `o3` `SV_POSITION`, paired with `ps_16196F69ADE35E77` in `census_054801_f1.txt` `n=6, i=4, sd=16`, textured, `SRC_ALPHA/ONE/ADD`). Structural build-337337 pair is **`855D6B4132A573C7` / `A7D3B388586A8A90`** (the only textured `o3` ring-constant pair; `2EBCB0FE9C9ABE7A` / `71F03790DF0C77DD` is the untextured `o3` sibling). Capture live on a 337337 flight to confirm. |
 
+## Trace-only `cb1` remaps and external live corroboration (7 pairs)
+
+This inventory intentionally records the build-337337 retarget delta (shifted
+`src/` pairs and newly resolved entries from `unconfirmed_hashes.txt`), not
+the `149` hashes already confirmed unchanged on `development` / PR #396 or
+all `8,155` stock shaders.
+
+Cross-checking an external modder's live build-337337 PS capture report
+(`164` hashes: `17` named + `147` additional) against the `8,155`-shader
+stock corpus yields:
+
+- **164 / 164 exact hash and byte-size matches** (all stock PS, `0` missing
+  from the corpus, `0` size mismatches; `141` reverse unchanged and `23`
+  reverse via `cb1` with `0` ambiguity).
+- **Zero production `src/` retarget gaps:** of the `17` named live PS hashes
+  (all unchanged on 337337), `9` were already named unchanged in ED-UP `src/`
+  before PR #396, `1` (`015EF9349EC097E8`) is confirmed unchanged in PR #396
+  (`1fc26d2f`), and `7` are not referenced by ED-UP. Of the `147` additional
+  live PS hashes, `27` are already named unchanged in ED-UP `src/` (`26` on
+  `development` + `AC3CE66FBAF0FA9A` in PR #396), `5` have tools-only textual
+  references, and `18` appear unchanged in binary replay traces.
+- **Radar live corroboration (non-resolving):** `B22AD6DAB490AB5F` (`1,400`
+  bytes, `Effects2_Win64_SM50.arc`, `cb1[91]/cb2[10]`, inputs naming
+  `__USER_RADAR_LOCALKEY_*`, unchanged) appears in the reported live PS list,
+  corroborating a static radar candidate without supplying a paired VS or
+  resolving `8C08EB252B0F6095` / `F8D8A92E96419901`. Bounded `cb0..cb3`
+  sweeps (`741,115` candidate evaluations) and production-patcher checks
+  (`12,113` distinct outputs) across all `147` hashes produced `0` hits on
+  `8C08EB252B0F6095`, `F8D8A92E96419901`, `16196F69ADE35E77`, or
+  `0D4329BDF65DE8F7`.
+- **Stale VS / `b1` cross-check:** `68DDDEF04D9894AF -> 31CB1843F539317A`
+  and `F7A6E916F14A3B1A -> A939F527831BDC9B` (`9` `b1` edits each, already on
+  `development`) are confirmed stale in 337337; `DED8796049C7BB4A` (`268`
+  bytes, no CB, `t0/s0`) is confirmed unchanged and already named in ED-UP;
+  the reported `cb1` shrink (`5376 -> 5360` bytes, `336 -> 335` rows, row
+  `227 -> 226`, shift starting around row `219`) agrees with the existing
+  `211..221` cut interval in `docs/build-337337.md` without narrowing it.
+- **7 newly proven trace-only `cb1`-shifted PS pairs:** seven of the `23`
+  `cb1`-shifted live PSs reverse to old build-334925 hashes present only as
+  recorded PS fields in `tools/flat_temporal_test/traces/*.bin` (`174` saved
+  events total, all with the `Supported` flag clear, zero `src/` hits). They
+  are kept separate from `.agents/build-337337/shader_archive_pending.txt`
+  (`46` `src/` pairs) so a follow-up trace-normalization pass can include
+  them in `kTraceHashTo337337` if full trace normalization is desired:
+
+| Before (334925) | After (337337) | `b1` edits | Source | Saved trace events (`tools/flat_temporal_test/traces/`) |
+|---|---|---:|---|---|
+| `4535ED6B17D6E4E7` | `EEE377DE046FCC5F` | 2 | `Effects_Win64_SM50.arc` | `2` unsupported events (`1` file) |
+| `6C416587F7C22B97` | `555B4FBC12BDF3CB` | 2 | `Effects2_Win64_SM50.arc` | `62` unsupported events (`11` files) |
+| `A122B5117FEDDEBE` | `E10AC234042E303A` | 4 | `Effects2_Win64_SM50.arc` | `53` unsupported events (`1` file) |
+| `BBCE5387EBD6D8B1` | `B7134EBEFCBDC1DD` | 4 | `Effects2_Win64_SM50.arc` | `28` unsupported events (`4` files) |
+| `CCE27E3C3850984F` | `99292F464D9D12AE` | 4 | `Effects2_Win64_SM50.arc` | `16` unsupported events (`4` files) |
+| `E1C6F68FB5CA11A9` | `F11C368ECCDBB9D8` | 4 | `Effects2_Win64_SM50.arc` | `8` unsupported events (`4` files) |
+| `F694F4DF8F988FAF` | `4C33A49811CA08C6` | 4 | `Effects2_Win64_SM50.arc` | `5` unsupported events (`1` file) |
+
 ## Applying the pending hashes in a follow-up code PR
 
 After PR #396 (`1fc26d2f`) merges into `development`:
@@ -373,8 +432,10 @@ After PR #396 (`1fc26d2f`) merges into `development`:
    `1EEA0A40E001BB7A` (remapped from `24214E7C45496BE0`) patches
    `ForwardColumns, 7` (`cb2[7..10]`) instead of `8`.
 3. Append all 46 pairs to `.agents/build-337337/shader_map.txt` and to
-   `kTraceHashTo337337` in `tools/flat_temporal_test/flat_temporal_test.cpp`,
-   then run `flat_temporal_test --trace-remap tools\flat_temporal_test\traces`.
+   `kTraceHashTo337337` in `tools/flat_temporal_test/flat_temporal_test.cpp`
+   (plus optionally the 7 trace-only PS pairs above if normalizing
+   unsupported saved trace events as well), then run
+   `flat_temporal_test --trace-remap tools\flat_temporal_test\traces`.
 4. Remove the 69 resolved/non-stock hashes (`45` shifted from
    `unconfirmed_hashes.txt` + `22` confirmed unchanged + `2` dead August-2026
    ED-UP self-hashes `1FBA99C4911D7ACF` / `DB113566B6A59C5B`) from

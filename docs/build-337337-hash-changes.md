@@ -3,9 +3,13 @@
 ## Status
 
 - **State (2026-12-10): side-by-side before/after hash lookup for all `290`
-  known build `334925 -> 337337` shader hash shifts and `22` newly
-  confirmed-unchanged hashes (#387).**
-- **Breakdown of the `290` shifted pairs:**
+  known `src/` build `334925 -> 337337` shader hash shifts, `7` trace-only
+  `cb1` PS shifts, and `22` newly confirmed-unchanged hashes (#387).**
+- **Scope:** intentionally tracks the build-337337 retarget delta (shifted
+  pairs and newly resolved entries from `unconfirmed_hashes.txt`), not the
+  `149` hashes already confirmed unchanged on `development` / PR #396 or all
+  `8,155` stock shaders.
+- **Breakdown of the `290` `src/` shifted pairs (`+ 7` trace-only):**
   - **46 newly resolved pure CB/patch pairs (pending application):** staged in
     `.agents/build-337337/shader_archive_pending.txt` (`35` stock `cb1` + `10`
     stock radar `cb2` + `1` ED-UP `engineVelocityPatchPs`, all `0` ambiguity;
@@ -25,6 +29,10 @@
     `.agents/build-337337/shader_map.txt` (`221` verified in stock archives,
     `7` ED-UP patcher reproductions including `8CE395239A9E204B` and
     `8DC55B20CD9769FA`, `2` EDHM `t120` overrides — `100%` proven).
+  - **7 trace-only `cb1` PS pairs (not in `src/`):** proven from stock
+    archives and corroborated by an external live 337337 capture; cover `174`
+    unsupported saved events in `tools/flat_temporal_test/traces/*.bin` and
+    are kept outside `.agents/build-337337/shader_archive_pending.txt`.
 - **Confirmed unchanged (`before == after`):** `22` newly verified hashes
   staged in `.agents/build-337337/shader_archive_unchanged.txt` (`15` stock +
   `7` EDHM overrides with `0` edits on both override and underlying stock).
@@ -124,6 +132,23 @@ verified `337337` replacement (`0` ambiguity across all 46: `35` stock `cb1` +
 | `CB53257EFE8B1696` | `1DDFB30B70E72A50` | 2 `b1` + 6 `b2` | `arc337337` | Verified (`Effects2_Win64_SM50.arc`, fixed in `1fc26d2f`) |
 | `EEAAC839A9F09448` | `8E88218C7D01FB3A` | 13 | `dump334925` | Verified (`Effects_Win64_SM50.arc`) |
 | `F786D34B5E118D5E` | `74FE3DE912E6354D` | 24 | `dump334925` | Verified (`Effects_Win64_SM50.arc`) |
+
+## Trace-only changes (7 pairs, `tools/flat_temporal_test/traces/*.bin` only)
+
+These seven stock PS hashes appear in `tools/flat_temporal_test/traces/*.bin`
+(`174` saved events total, all with the `Supported` flag clear) and have zero
+references in `src/`. They are kept outside `.agents/build-337337/shader_archive_pending.txt`
+so `src/` replacement stays scoped to the 46 pending production pairs:
+
+| Before (334925) | After (337337) | `b1` edits | Source | Saved trace events (`tools/flat_temporal_test/traces/`) |
+|---|---|---:|---|---|
+| `4535ED6B17D6E4E7` | `EEE377DE046FCC5F` | 2 | `Effects_Win64_SM50.arc` | `2` unsupported events (`1` file) |
+| `6C416587F7C22B97` | `555B4FBC12BDF3CB` | 2 | `Effects2_Win64_SM50.arc` | `62` unsupported events (`11` files) |
+| `A122B5117FEDDEBE` | `E10AC234042E303A` | 4 | `Effects2_Win64_SM50.arc` | `53` unsupported events (`1` file) |
+| `BBCE5387EBD6D8B1` | `B7134EBEFCBDC1DD` | 4 | `Effects2_Win64_SM50.arc` | `28` unsupported events (`4` files) |
+| `CCE27E3C3850984F` | `99292F464D9D12AE` | 4 | `Effects2_Win64_SM50.arc` | `16` unsupported events (`4` files) |
+| `E1C6F68FB5CA11A9` | `F11C368ECCDBB9D8` | 4 | `Effects2_Win64_SM50.arc` | `8` unsupported events (`4` files) |
+| `F694F4DF8F988FAF` | `4C33A49811CA08C6` | 4 | `Effects2_Win64_SM50.arc` | `5` unsupported events (`1` file) |
 
 ## Confirmed unchanged (22 newly verified, before == after)
 
