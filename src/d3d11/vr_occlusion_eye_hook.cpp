@@ -19,9 +19,9 @@
 #endif
 
 // VR right-eye occlusion slot routing (vr_occlusion_eye_core.h explains the build-337337 defect and byte pins).
-// Allocates a single two-page near-module block (Page 0: PAGE_EXECUTE_READ for both 44B CodeHook relays, the
-// mapViewMaskToOccSlot stub, and the 3 Proj8 dispatch stubs; Page 1: PAGE_READWRITE for the 3 slot-1-seen telemetry
-// flags so RIP-relative stores stay within 4 KiB and W^X holds strictly).
+// Allocates a single two-page near-module block (Page 0: PAGE_EXECUTE_READ for the CodeHook relays/entry stub, the
+// mapViewMaskToOccSlot stub, the 3 Proj8 dispatch stubs, and the 2 per-view TestSphere stubs; Page 1: PAGE_READWRITE
+// for the 5 slot-1-seen telemetry flags so RIP-relative stores stay within 4 KiB and W^X holds strictly).
 
 namespace edvr {
 namespace {
@@ -37,7 +37,16 @@ constexpr size_t kOffMapSlotStub = 0x080u;
 constexpr size_t kOffProjMinMaxStub = 0x0C0u;
 constexpr size_t kOffProjBoxStub = 0x100u;
 constexpr size_t kOffProjAabbStub = 0x140u;
+constexpr size_t kOffSite1EntryStub = 0x180u;
+constexpr size_t kOffSite1CallStub = 0x1C0u;
+constexpr size_t kOffSite2CallStub = 0x200u;
 constexpr size_t kOffFlagsPage = 0x1000u;
+
+constexpr size_t kFlagOffMinMax = 0u;
+constexpr size_t kFlagOffBox = 1u;
+constexpr size_t kFlagOffAabb = 2u;
+constexpr size_t kFlagOffSite1 = 3u;
+constexpr size_t kFlagOffSite2 = 4u;
 
 uint8_t* allocateNearTwoPages(uintptr_t target) noexcept {
     SYSTEM_INFO info{};
@@ -45,7 +54,7 @@ uint8_t* allocateNearTwoPages(uintptr_t target) noexcept {
     const uintptr_t granularity = info.dwAllocationGranularity ? info.dwAllocationGranularity : 0x10000u;
     const uintptr_t floor = reinterpret_cast<uintptr_t>(info.lpMinimumApplicationAddress);
     const uintptr_t ceiling = reinterpret_cast<uintptr_t>(info.lpMaximumApplicationAddress);
-    const uintptr_t distance = uintptr_t(INT32_MAX) - 0x100000u;
+    const uintptr_t distance = uintptr_t(INT32_MAX) - 0x2000000u;
     uintptr_t at = target > distance ? target - distance : floor;
     if (at < floor) at = floor;
     const uintptr_t limit = target > ceiling - distance ? ceiling : target + distance;
@@ -93,6 +102,7 @@ struct RelaySlot {
 uint8_t* g_page = nullptr;
 RelaySlot g_occUpdateSlot;
 RelaySlot g_copyCullSlot;
+RelaySlot g_site1EntrySlot;
 alignas(8) std::atomic<uintptr_t> g_relayGate{0};
 static_assert(decltype(g_relayGate)::is_always_lock_free, "The x64 relay reads the aligned atomic gate directly.");
 
@@ -106,7 +116,7 @@ struct CallRelPatch {
     int32_t origRel = 0;
     bool patched = false;
 };
-CallRelPatch g_projPatches[3] = {};
+CallRelPatch g_callPatches[5] = {};
 
 std::atomic<bool> g_attempted{false};
 std::atomic<bool> g_installed{false};
@@ -186,6 +196,24 @@ bool prepareRelayOnPage(void* trampoline, void* ctx) noexcept {
     return true;
 }
 
+bool prepareSite1EntryOnPage(void* trampoline, void* ctx) noexcept {
+    auto* slot = static_cast<RelaySlot*>(ctx);
+    const uintptr_t address = reinterpret_cast<uintptr_t>(trampoline);
+    std::memcpy(slot->relay + vr_occ_eye::kSite1EntryTrampolineOff, &address, 8);
+    if (!FlushInstructionCache(GetCurrentProcess(), slot->relay, vr_occ_eye::kSite1EntryStubBytes)) return false;
+    slot->forward.store(address, std::memory_order_release);
+    return true;
+}
+
+void rollbackCodeHooks() noexcept {
+    g_site1EntrySlot.hook.uninstall();
+    g_copyCullSlot.hook.uninstall();
+    g_occUpdateSlot.hook.uninstall();
+    g_site1EntrySlot.forward.store(0, std::memory_order_relaxed);
+    g_copyCullSlot.forward.store(0, std::memory_order_relaxed);
+    g_occUpdateSlot.forward.store(0, std::memory_order_relaxed);
+}
+
 bool patchAligned8(uintptr_t target, const uint8_t bytes[8], uint8_t saved[8]) noexcept {
     if ((target & 7u) != 0u) return false;
     DWORD oldProt = 0;
@@ -217,7 +245,7 @@ void restoreInlinePatches() noexcept {
         patchAligned8(g_mapSlotTarget, g_mapSlotOrig, dummy);
         g_mapSlotPatched = false;
     }
-    for (auto& p : g_projPatches) {
+    for (auto& p : g_callPatches) {
         if (p.patched && p.target) {
             int32_t dummy = 0;
             patchRel32(p.target, p.origRel, &dummy);
@@ -369,55 +397,80 @@ void vrOcclusionEyeInstall(bool noVrScope) {
     std::memset(g_page, 0xCC, 4096u);
     std::memset(g_page + kOffFlagsPage, 0, 4096u);
 
-    // 1. Build both CodeHook relays and all 4 x64 stubs on Page 0 (still RW).
+    // 1. Build CodeHook relays/entry stub and all 6 x64 stubs on Page 0 (still RW).
     g_occUpdateSlot.relay = g_page + kOffOccUpdateRelay;
     g_copyCullSlot.relay = g_page + kOffCopyCullRelay;
+    g_site1EntrySlot.relay = g_page + kOffSite1EntryStub;
     buildRelay(g_occUpdateSlot.relay, &g_relayGate, reinterpret_cast<void*>(&occUpdateDetour));
     buildRelay(g_copyCullSlot.relay, &g_relayGate, reinterpret_cast<void*>(&copyCullViewDetour));
 
+    const uintptr_t occUpdateTarget = baseAddr + vr_occ_eye::kOccUpdateRva;
+    const uintptr_t copyCullTarget = baseAddr + vr_occ_eye::kCopyCullViewRva;
+    const uintptr_t site1EntryTarget = baseAddr + vr_occ_eye::kSite1Rva;
     const uintptr_t mapSlotTarget = baseAddr + vr_occ_eye::kMapViewMaskToOccSlotRva;
+    const uintptr_t testSphereAddr = baseAddr + vr_occ_eye::kTestSphereRva;
     const uintptr_t proj8Addr = baseAddr + vr_occ_eye::kProj8Rva;
     const uintptr_t proj8NonzeroAddr = baseAddr + vr_occ_eye::kProj8NonzeroRva;
 
     const uintptr_t mapStubAddr = reinterpret_cast<uintptr_t>(g_page + kOffMapSlotStub);
-    const uintptr_t projStubAddrs[3] = {
+    const uintptr_t callStubAddrs[5] = {
         reinterpret_cast<uintptr_t>(g_page + kOffProjMinMaxStub),
         reinterpret_cast<uintptr_t>(g_page + kOffProjBoxStub),
         reinterpret_cast<uintptr_t>(g_page + kOffProjAabbStub),
+        reinterpret_cast<uintptr_t>(g_page + kOffSite1CallStub),
+        reinterpret_cast<uintptr_t>(g_page + kOffSite2CallStub),
     };
     const vr_occ_eye::SlotReg projRegs[3] = {
         vr_occ_eye::SlotReg::Ebx,
         vr_occ_eye::SlotReg::Ebx,
         vr_occ_eye::SlotReg::Edi,
     };
-    const uintptr_t projCallRelTargets[3] = {
+    const uintptr_t callRelTargets[5] = {
         baseAddr + vr_occ_eye::kTestMinMaxCallRelRva,
         baseAddr + vr_occ_eye::kTestBoxCallRelRva,
         baseAddr + vr_occ_eye::kTestAabbCallRelRva,
+        baseAddr + vr_occ_eye::kSite1CallRelRva,
+        baseAddr + vr_occ_eye::kSite2CallRelRva,
     };
 
     bool encodedOk = vr_occ_eye::encodeMapSlotStub(g_page + kOffMapSlotStub, 64u, mapSlotTarget + 8u) != 0u;
+    encodedOk = encodedOk && (vr_occ_eye::encodeSite1EntryStub(g_site1EntrySlot.relay, 64u) != 0u);
     for (int i = 0; i < 3 && encodedOk; ++i) {
         const uintptr_t seenAddr = reinterpret_cast<uintptr_t>(g_page + kOffFlagsPage + static_cast<size_t>(i));
-        encodedOk = vr_occ_eye::encodeProjDispatchStub(reinterpret_cast<uint8_t*>(projStubAddrs[i]), 64u, projRegs[i],
-                                                       projStubAddrs[i], seenAddr, proj8Addr, proj8NonzeroAddr) != 0u;
+        encodedOk = vr_occ_eye::encodeProjDispatchStub(reinterpret_cast<uint8_t*>(callStubAddrs[i]), 64u, projRegs[i],
+                                                       callStubAddrs[i], seenAddr, proj8Addr, proj8NonzeroAddr) != 0u;
+    }
+    if (encodedOk) {
+        const uintptr_t seenSite1Addr = reinterpret_cast<uintptr_t>(g_page + kOffFlagsPage + kFlagOffSite1);
+        const uintptr_t seenSite2Addr = reinterpret_cast<uintptr_t>(g_page + kOffFlagsPage + kFlagOffSite2);
+        encodedOk = vr_occ_eye::encodeSite1CallStub(reinterpret_cast<uint8_t*>(callStubAddrs[3]), 64u,
+                                                    callStubAddrs[3], seenSite1Addr, testSphereAddr) != 0u &&
+                    vr_occ_eye::encodeSite2CallStub(reinterpret_cast<uint8_t*>(callStubAddrs[4]), 64u,
+                                                    callStubAddrs[4], seenSite2Addr, testSphereAddr) != 0u;
     }
 
     int32_t mapJumpRel = 0;
-    int32_t projRels[3] = {};
-    if (!encodedOk || !computeRel32(mapSlotTarget + 5u, mapStubAddr, &mapJumpRel) ||
-        !computeRel32(projCallRelTargets[0] + 4u, projStubAddrs[0], &projRels[0]) ||
-        !computeRel32(projCallRelTargets[1] + 4u, projStubAddrs[1], &projRels[1]) ||
-        !computeRel32(projCallRelTargets[2] + 4u, projStubAddrs[2], &projRels[2])) {
+    int32_t callRels[5] = {};
+    int32_t hookReachDummy = 0;
+    bool relsOk = encodedOk &&
+                  computeRel32(occUpdateTarget + 5u, reinterpret_cast<uintptr_t>(g_occUpdateSlot.relay), &hookReachDummy) &&
+                  computeRel32(copyCullTarget + 5u, reinterpret_cast<uintptr_t>(g_copyCullSlot.relay), &hookReachDummy) &&
+                  computeRel32(site1EntryTarget + 5u, reinterpret_cast<uintptr_t>(g_site1EntrySlot.relay), &hookReachDummy) &&
+                  computeRel32(mapSlotTarget + 5u, mapStubAddr, &mapJumpRel);
+    for (int i = 0; i < 5 && relsOk; ++i) {
+        relsOk = computeRel32(callRelTargets[i] + 4u, callStubAddrs[i], &callRels[i]);
+    }
+    if (!relsOk) {
         VirtualFree(g_page, 0, MEM_RELEASE);
         g_page = nullptr;
         g_occUpdateSlot.relay = nullptr;
         g_copyCullSlot.relay = nullptr;
+        g_site1EntrySlot.relay = nullptr;
         sayInert("near-module stub displacements out of 32-bit range");
         return;
     }
 
-    // Briefly make Page 0 RWX while CodeHook installs the two relays (never removes execute while patched), then seal RX.
+    // Briefly make Page 0 RWX while CodeHook installs the three entry relays (never removes execute while patched), then seal RX.
     DWORD oldProt = 0;
     if (!VirtualProtect(g_page, 4096u, PAGE_EXECUTE_READWRITE, &oldProt) ||
         !FlushInstructionCache(GetCurrentProcess(), g_page, 4096u)) {
@@ -425,56 +478,61 @@ void vrOcclusionEyeInstall(bool noVrScope) {
         g_page = nullptr;
         g_occUpdateSlot.relay = nullptr;
         g_copyCullSlot.relay = nullptr;
+        g_site1EntrySlot.relay = nullptr;
         sayInert("could not prepare stub page for relay install");
         return;
     }
 
-    // 2. Install CodeHook relays on occ_update and copyCullView (g_relayGate stays 0 until every patch is sealed).
-    if (!g_occUpdateSlot.hook.install(reinterpret_cast<void*>(baseAddr + vr_occ_eye::kOccUpdateRva),
+    // 2. Install CodeHook relays on occ_update, copyCullView, and Site 1 entry (g_relayGate stays 0 until every patch is sealed).
+    if (!g_occUpdateSlot.hook.install(reinterpret_cast<void*>(occUpdateTarget),
                                       g_occUpdateSlot.relay, nullptr, "vr-occ-eye-update",
                                       &prepareRelayOnPage, &g_occUpdateSlot)) {
         VirtualFree(g_page, 0, MEM_RELEASE);
         g_page = nullptr;
         g_occUpdateSlot.relay = nullptr;
         g_copyCullSlot.relay = nullptr;
+        g_site1EntrySlot.relay = nullptr;
         sayInert("could not place occ_update hook (see CodeHook line above)");
         return;
     }
-    if (!g_copyCullSlot.hook.install(reinterpret_cast<void*>(baseAddr + vr_occ_eye::kCopyCullViewRva),
+    if (!g_copyCullSlot.hook.install(reinterpret_cast<void*>(copyCullTarget),
                                      g_copyCullSlot.relay, nullptr, "vr-occ-eye-copy-cullview",
                                      &prepareRelayOnPage, &g_copyCullSlot)) {
-        g_occUpdateSlot.hook.uninstall();
-        g_occUpdateSlot.forward.store(0, std::memory_order_relaxed);
+        rollbackCodeHooks();
         DWORD sealProt = 0;
         VirtualProtect(g_page, 4096u, PAGE_EXECUTE_READ, &sealProt);
         sayInert("could not place copyCullView hook (see CodeHook line above); occ_update rolled back");
+        return;
+    }
+    if (!g_site1EntrySlot.hook.install(reinterpret_cast<void*>(site1EntryTarget),
+                                       g_site1EntrySlot.relay, nullptr, "vr-occ-eye-site1-entry",
+                                       &prepareSite1EntryOnPage, &g_site1EntrySlot)) {
+        rollbackCodeHooks();
+        DWORD sealProt = 0;
+        VirtualProtect(g_page, 4096u, PAGE_EXECUTE_READ, &sealProt);
+        sayInert("could not place Site 1 entry hook (see CodeHook line above); hooks rolled back");
         return;
     }
 
     // Seal Page 0 strictly PAGE_EXECUTE_READ (Page 1 remains PAGE_READWRITE for telemetry flags).
     if (!VirtualProtect(g_page, 4096u, PAGE_EXECUTE_READ, &oldProt) ||
         !FlushInstructionCache(GetCurrentProcess(), g_page, 4096u)) {
-        g_copyCullSlot.hook.uninstall();
-        g_occUpdateSlot.hook.uninstall();
-        g_copyCullSlot.forward.store(0, std::memory_order_relaxed);
-        g_occUpdateSlot.forward.store(0, std::memory_order_relaxed);
+        rollbackCodeHooks();
         sayInert("could not seal stub page execute-read; hooks rolled back");
         return;
     }
 
-    // 3. Patch the three call Proj8_nonzero rel32 operands first (no behavior change until slot 1 is queried).
-    for (int i = 0; i < 3; ++i) {
-        g_projPatches[i].target = projCallRelTargets[i];
-        if (!patchRel32(projCallRelTargets[i], projRels[i], &g_projPatches[i].origRel)) {
+    // 3. Patch the three call Proj8_nonzero rel32 operands and the two per-view call TestSphere rel32 operands
+    //    (g_relayGate is still 0 so bit 31 is not yet set anywhere).
+    for (int i = 0; i < 5; ++i) {
+        g_callPatches[i].target = callRelTargets[i];
+        if (!patchRel32(callRelTargets[i], callRels[i], &g_callPatches[i].origRel)) {
             restoreInlinePatches();
-            g_copyCullSlot.hook.uninstall();
-            g_occUpdateSlot.hook.uninstall();
-            g_copyCullSlot.forward.store(0, std::memory_order_relaxed);
-            g_occUpdateSlot.forward.store(0, std::memory_order_relaxed);
-            sayInert("could not patch Proj8_nonzero call-site displacement; rolled back");
+            rollbackCodeHooks();
+            sayInert("could not patch occlusion call-site displacement; rolled back");
             return;
         }
-        g_projPatches[i].patched = true;
+        g_callPatches[i].patched = true;
     }
 
     // 4. Patch mapViewMaskToOccSlot entry (aligned 8-byte atomic store: jmp mapStub; nop; nop; nop).
@@ -483,10 +541,7 @@ void vrOcclusionEyeInstall(bool noVrScope) {
     g_mapSlotTarget = mapSlotTarget;
     if (!patchAligned8(mapSlotTarget, mapPatch, g_mapSlotOrig)) {
         restoreInlinePatches();
-        g_copyCullSlot.hook.uninstall();
-        g_occUpdateSlot.hook.uninstall();
-        g_copyCullSlot.forward.store(0, std::memory_order_relaxed);
-        g_occUpdateSlot.forward.store(0, std::memory_order_relaxed);
+        rollbackCodeHooks();
         sayInert("could not patch mapViewMaskToOccSlot entry; rolled back");
         return;
     }
@@ -513,11 +568,13 @@ void vrOcclusionEyePoll(uint64_t nowMs) {
     const uint64_t frames = g_stereoFrames.exchange(0u, std::memory_order_relaxed);
     const uint64_t tagged = g_rightTagged.exchange(0u, std::memory_order_relaxed);
     if (frames > 0u || tagged > 0u || (isVrProfileActive() && g_enabled.load(std::memory_order_acquire))) {
-        const bool seen0 = g_page && g_page[kOffFlagsPage + 0] != 0u;
-        const bool seen1 = g_page && g_page[kOffFlagsPage + 1] != 0u;
-        const bool seen2 = g_page && g_page[kOffFlagsPage + 2] != 0u;
-        char line[320];
-        vr_occ_eye::formatHeartbeat(line, sizeof(line), frames, tagged, seen0, seen1, seen2);
+        const bool seen0 = g_page && g_page[kOffFlagsPage + kFlagOffMinMax] != 0u;
+        const bool seen1 = g_page && g_page[kOffFlagsPage + kFlagOffBox] != 0u;
+        const bool seen2 = g_page && g_page[kOffFlagsPage + kFlagOffAabb] != 0u;
+        const bool seen3 = g_page && g_page[kOffFlagsPage + kFlagOffSite1] != 0u;
+        const bool seen4 = g_page && g_page[kOffFlagsPage + kFlagOffSite2] != 0u;
+        char line[384];
+        vr_occ_eye::formatHeartbeat(line, sizeof(line), frames, tagged, seen0, seen1, seen2, seen3, seen4);
         say(line);
     }
 }
@@ -533,12 +590,10 @@ void vrOcclusionEyeTestSetEnabled(bool enabled) {
 }
 void vrOcclusionEyeTestReset() {
     g_relayGate.store(0u, std::memory_order_release);
-    g_occUpdateSlot.hook.uninstall();
-    g_copyCullSlot.hook.uninstall();
-    g_occUpdateSlot.forward.store(0);
-    g_copyCullSlot.forward.store(0);
+    rollbackCodeHooks();
     g_occUpdateSlot.relay = nullptr;
     g_copyCullSlot.relay = nullptr;
+    g_site1EntrySlot.relay = nullptr;
     restoreInlinePatches();
     if (g_page) {
         VirtualFree(g_page, 0, MEM_RELEASE);
@@ -546,7 +601,7 @@ void vrOcclusionEyeTestReset() {
     }
     g_mapSlotTarget = 0;
     std::memset(g_mapSlotOrig, 0, sizeof(g_mapSlotOrig));
-    std::memset(g_projPatches, 0, sizeof(g_projPatches));
+    std::memset(g_callPatches, 0, sizeof(g_callPatches));
     g_installed.store(false);
     g_attempted.store(false);
     g_enabled.store(true);
@@ -568,9 +623,11 @@ VrOccEyeTestState vrOcclusionEyeTestState() {
     s.stereoFrames = g_stereoFrames.load(std::memory_order_relaxed);
     s.rightTagged = g_rightTagged.load(std::memory_order_relaxed);
     if (g_page) {
-        s.seenMinMax = g_page[kOffFlagsPage + 0] != 0u;
-        s.seenBox = g_page[kOffFlagsPage + 1] != 0u;
-        s.seenAabb = g_page[kOffFlagsPage + 2] != 0u;
+        s.seenMinMax = g_page[kOffFlagsPage + kFlagOffMinMax] != 0u;
+        s.seenBox = g_page[kOffFlagsPage + kFlagOffBox] != 0u;
+        s.seenAabb = g_page[kOffFlagsPage + kFlagOffAabb] != 0u;
+        s.seenSite1 = g_page[kOffFlagsPage + kFlagOffSite1] != 0u;
+        s.seenSite2 = g_page[kOffFlagsPage + kFlagOffSite2] != 0u;
     }
     return s;
 }

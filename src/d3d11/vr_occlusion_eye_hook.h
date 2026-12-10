@@ -6,7 +6,7 @@
 
 namespace edvr {
 
-// Installs VR stereo right-eye occlusion slot routing on build 334925.
+// Installs VR stereo right-eye occlusion slot routing on build 337337.
 // Stands down cleanly (one log line, zero bytes patched) on flat-only installs or unknown builds.
 void vrOcclusionEyeInstall(bool noVrScope);
 
@@ -23,6 +23,8 @@ struct VrOccEyeTestState {
     bool seenMinMax = false;
     bool seenBox = false;
     bool seenAabb = false;
+    bool seenSite1 = false;
+    bool seenSite2 = false;
 };
 void vrOcclusionEyeTestSetImage(const uint8_t* base);
 void vrOcclusionEyeTestSetVrProfile(bool vrProfile);

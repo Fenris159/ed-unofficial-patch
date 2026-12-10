@@ -16,6 +16,11 @@
 //        branch on (slot == 0) instead of (slot < 2) when choosing perspective Proj8 (exe+0x28D9AD0) vs orthographic
 //        Proj8_nonzero (exe+0x28D9E80). Querying slot 1 without fixing those three branches would project through the
 //        orthographic shadow path.
+//     3. Two per-view TestSphere (exe+0x28D2BB0) wrappers bypass mapViewMaskToOccSlot and pass a literal slot 0
+//        (xor edx, edx): Site 1 (exe+0x3640A30, called from 14 per-view sites with r8d = [cullView + 0x688]) and
+//        Site 2 (exe+0x3648240, called from 8 worker job bodies whose JobBuilder exe+0x361958E copies
+//        [cullView + 0x688] into [jobCtx + 0x34]). Three remaining literal-slot-0 callers have no cullView flags in
+//        scope and remain documented known gaps (docs/vr-occlusion-right-eye.md, docs/build-337337.md).
 //
 // THE FIX:
 //   1. After occ_update (exe+0x285FD00) runs in VR, verify that slot 1 is marked ready on the MOC backend
@@ -29,6 +34,12 @@
 //      0 when (edx & 0x3) != 0 without bit 31, and fall through to exe+0x288A778 for all shadow/other masks.
 //   4. Redirect the three `call Proj8_nonzero` rel32 operands (exe+0x28D1FA6, exe+0x28D23D1, exe+0x28D2A60) through
 //      tiny stubs that dispatch slot == 1 to perspective Proj8 (exe+0x28D9AD0) and all slots >= 2 to Proj8_nonzero.
+//   5. Route both per-view literal-slot-0 TestSphere callers:
+//      - Site 1 (exe+0x3640A30): spill entry r8d ([cullView + 0x688]) into the function's unused x64 ABI r8 home slot
+//        ([rsp + 0x18] at entry), and redirect `call TestSphere` (exe+0x3640A84) to load edx = [rsp + 0x78] >> 31.
+//      - Site 2 (exe+0x3648240): redirect `call TestSphere` (exe+0x3648297) to load edx = [rbx + 0x34] >> 31
+//        (the [cullView + 0x688] dword copied into all 8 worker job contexts at JobBuilder exe+0x361958E).
+//      Both stubs jump to TestSphere entry (exe+0x28D2BB0), composing cleanly with any CodeHook at TestSphere entry.
 
 #include <cstddef>
 #include <cstdint>
@@ -53,8 +64,16 @@ constexpr uint32_t kTestBoxBranchRva = 0x28D23CCu;
 constexpr uint32_t kTestBoxCallRelRva = 0x28D23D1u;
 constexpr uint32_t kTestAabbBranchRva = 0x28D2A5Bu;
 constexpr uint32_t kTestAabbCallRelRva = 0x28D2A60u;
+constexpr uint32_t kTestSphereRva = 0x28D2BB0u;           // Jump target only (not prologue-pinned; PR #355 hooks entry).
 constexpr uint32_t kProj8Rva = 0x28D9AD0u;
 constexpr uint32_t kProj8NonzeroRva = 0x28D9E80u;
+constexpr uint32_t kJobBuilderCopyFlagsRva = 0x361958Eu;  // Copies [cullView + 0x688] -> [rbp + 0x1E4] ([jobCtx + 0x34]).
+constexpr uint32_t kSite1Rva = 0x3640A30u;                // Per-view TestSphere wrapper (r8d = [cullView + 0x688]).
+constexpr uint32_t kSite1CallBlockRva = 0x3640A7Au;
+constexpr uint32_t kSite1CallRelRva = 0x3640A85u;
+constexpr uint32_t kSite2Rva = 0x3648240u;                // Worker-job TestSphere wrapper ([rcx + 0x34] = copied flags).
+constexpr uint32_t kSite2CallBlockRva = 0x3648290u;
+constexpr uint32_t kSite2CallRelRva = 0x3648298u;
 
 // Verified struct offsets on build 337337 (from occ_update and the copyCullView field-copy block).
 constexpr uintptr_t kRendererSceneOff = 0x1180u;
@@ -71,9 +90,11 @@ constexpr uintptr_t kWrapRenderViewOff = 0x48u;
 constexpr uintptr_t kRenderViewBitOff = 0x8E0u;
 constexpr uintptr_t kCullViewBitOff = 0x570u;
 constexpr uintptr_t kCullViewTypeFlagsOff = 0x688u;
+constexpr uintptr_t kJobCtxViewFlagsOff = 0x34u;          // Copy of [cullView + 0x688] in all 8 Site-2 worker job contexts.
 
-// View-type bit masks on [cullView + 0x688]. The inspected 337337 readers use lower bits;
-// alias-complete safety of reserving bit 31 is still unverified (docs/vr-occlusion-right-eye.md).
+// View-type bit masks on [cullView + 0x688]. Direct +0x688 readers inspected on build 337337 use bits
+// 0-1, 3, 4-14, 19, and 20-23 (0xF00000); alias-complete safety of reserving bit 31 is not statically proved
+// (docs/vr-occlusion-right-eye.md).
 constexpr uint32_t kMainViewFlagsMask = 0x00000003u;
 constexpr uint32_t kShadowViewFlagsMask = 0x00007FF0u;
 constexpr uint32_t kRightEyeTagBit = 0x80000000u;
@@ -106,6 +127,21 @@ constexpr uint8_t kProj8Head[10] = {
 };
 constexpr uint8_t kProj8NonzeroHead[10] = {
     0x48, 0x8B, 0xC4, 0x48, 0x81, 0xEC, 0xD8, 0x00, 0x00, 0x00,
+};
+constexpr uint8_t kJobBuilderCopyFlags[12] = {
+    0x8B, 0x83, 0x88, 0x06, 0x00, 0x00, 0x89, 0x85, 0xE4, 0x01, 0x00, 0x00,
+};
+constexpr uint8_t kSite1Head[16] = {
+    0x40, 0x53, 0x48, 0x83, 0xEC, 0x50, 0x80, 0x3D, 0xAA, 0x03, 0x91, 0x02, 0x00, 0x4C, 0x8B, 0xCA,
+};
+constexpr uint8_t kSite1Call[15] = {
+    0x33, 0xD2, 0x0F, 0x29, 0x44, 0x24, 0x30, 0x48, 0x8B, 0xCB, 0xE8, 0x27, 0x21, 0x29, 0xFF,
+};
+constexpr uint8_t kSite2Head[16] = {
+    0x40, 0x53, 0x48, 0x83, 0xEC, 0x50, 0x80, 0x79, 0x30, 0x00, 0x4C, 0x8B, 0xC2, 0x48, 0x8B, 0xD9,
+};
+constexpr uint8_t kSite2Call[12] = {
+    0x33, 0xD2, 0x0F, 0x29, 0x44, 0x24, 0x30, 0xE8, 0x14, 0xA9, 0x28, 0xFF,
 };
 
 inline uint16_t load16(const uint8_t* p) noexcept { uint16_t v; std::memcpy(&v, p, 2); return v; }
@@ -197,8 +233,34 @@ inline bool locate(const uint8_t* base, size_t knownSize, Located* out) noexcept
         std::snprintf(out->why, sizeof(out->why), "prologue mismatch at Proj8_nonzero exe+0x%X", kProj8NonzeroRva);
         return false;
     }
+    if (!pinMatches(img, kJobBuilderCopyFlagsRva, kJobBuilderCopyFlags, sizeof(kJobBuilderCopyFlags))) {
+        std::snprintf(out->why, sizeof(out->why), "flags-copy mismatch at JobBuilder exe+0x%X", kJobBuilderCopyFlagsRva);
+        return false;
+    }
+    if (!pinMatches(img, kSite1Rva, kSite1Head, sizeof(kSite1Head))) {
+        std::snprintf(out->why, sizeof(out->why), "prologue mismatch at Site 1 TestSphere wrapper exe+0x%X", kSite1Rva);
+        return false;
+    }
+    if (!pinMatches(img, kSite1CallBlockRva, kSite1Call, sizeof(kSite1Call))) {
+        std::snprintf(out->why, sizeof(out->why), "call-site mismatch at Site 1 exe+0x%X", kSite1CallBlockRva);
+        return false;
+    }
+    if (!pinMatches(img, kSite2Rva, kSite2Head, sizeof(kSite2Head))) {
+        std::snprintf(out->why, sizeof(out->why), "prologue mismatch at Site 2 TestSphere wrapper exe+0x%X", kSite2Rva);
+        return false;
+    }
+    if (!pinMatches(img, kSite2CallBlockRva, kSite2Call, sizeof(kSite2Call))) {
+        std::snprintf(out->why, sizeof(out->why), "call-site mismatch at Site 2 exe+0x%X", kSite2CallBlockRva);
+        return false;
+    }
+    const int64_t site1Target = static_cast<int64_t>(kSite1CallRelRva) + 4 + load32s(img.at(kSite1CallRelRva));
+    const int64_t site2Target = static_cast<int64_t>(kSite2CallRelRva) + 4 + load32s(img.at(kSite2CallRelRva));
+    if (site1Target != static_cast<int64_t>(kTestSphereRva) || site2Target != static_cast<int64_t>(kTestSphereRva)) {
+        std::snprintf(out->why, sizeof(out->why), "Site 1/2 call targets do not resolve to TestSphere exe+0x%X", kTestSphereRva);
+        return false;
+    }
     std::snprintf(out->how, sizeof(out->how),
-                  "build 337337 (PE stamp %u, image size %u); all 9 occlusion-slot pins verified",
+                  "build 337337 (PE stamp %u, image size %u); all 14 occlusion-slot pins verified",
                   out->stamp, out->sizeOfImage);
     return true;
 }
@@ -250,9 +312,18 @@ inline bool isPerspectiveSlot(uint32_t slot) noexcept {
     return slot < 2u;
 }
 
+// Mirrors the Site 1 and Site 2 per-view TestSphere stubs: bit 31 tagged -> slot 1, otherwise stock slot 0.
+inline uint32_t resolveLiteralSiteSlot(uint32_t viewTypeFlags) noexcept {
+    return (viewTypeFlags & kRightEyeTagBit) != 0u ? 1u : 0u;
+}
+
 // ---- x64 stub encoders ----------------------------------------------------------------------------------------------------------
 constexpr size_t kMapSlotStubBytes = 31u;
 constexpr size_t kProjDispatchStubBytes = 40u;
+constexpr size_t kSite1EntryStubBytes = 19u;
+constexpr size_t kSite1EntryTrampolineOff = 11u;
+constexpr size_t kSite1CallStubBytes = 32u;
+constexpr size_t kSite2CallStubBytes = 31u;
 
 // Encodes the mapViewMaskToOccSlot entry stub (31 bytes):
 //   test dl, 3; je .shadows; xor eax, eax; test edx, 0x80000000; setne al; ret; .shadows: jmp [rip+0] -> fallthroughAddr
@@ -301,6 +372,70 @@ inline size_t encodeProjDispatchStub(uint8_t* out, size_t cap, SlotReg reg, uint
     return kProjDispatchStubBytes;
 }
 
+// Encodes Site 1's CodeHook entry stub (19 bytes):
+//   mov dword ptr [rsp + 0x18], r8d; jmp qword ptr [rip + 0] -> trampoline (patched at +11 during CodeHook::install).
+// Spills r8d ([cullView + 0x688]) into Site 1's own unused x64 ABI home slot without touching any register or flag.
+inline size_t encodeSite1EntryStub(uint8_t* out, size_t cap) noexcept {
+    if (!out || cap < kSite1EntryStubBytes) return 0u;
+    const uint8_t code[kSite1EntryStubBytes] = {
+        0x44, 0x89, 0x44, 0x24, 0x18,             // mov dword ptr [rsp + 0x18], r8d
+        0xFF, 0x25, 0x00, 0x00, 0x00, 0x00,       // jmp qword ptr [rip + 0]
+        0, 0, 0, 0, 0, 0, 0, 0,                   // trampoline address (written at kSite1EntryTrampolineOff)
+    };
+    std::memcpy(out, code, sizeof(code));
+    return kSite1EntryStubBytes;
+}
+
+// Encodes Site 1's call TestSphere stub (32 bytes):
+//   mov edx, dword ptr [rsp + 0x78]; shr edx, 31; test edx, edx; je +7;
+//   mov byte ptr [rip + seenDisp32], 1; jmp qword ptr [rip + 0] -> testSphereAddr.
+// Stack offset at call Site1CallStub: push rbx (-8) + sub rsp, 0x50 (-0x50) + call ret (-8) = -0x60; entry +0x18 => +0x78.
+inline size_t encodeSite1CallStub(uint8_t* out, size_t cap, uintptr_t stubRuntimeAddr,
+                                  uintptr_t seenFlagAddr, uintptr_t testSphereAddr) noexcept {
+    if (!out || cap < kSite1CallStubBytes) return 0u;
+    const intptr_t disp = static_cast<intptr_t>(seenFlagAddr) - static_cast<intptr_t>(stubRuntimeAddr + 0x12u);
+    if (disp < INT32_MIN || disp > INT32_MAX) return 0u;
+    const int32_t disp32 = static_cast<int32_t>(disp);
+    uint8_t code[kSite1CallStubBytes] = {
+        0x8B, 0x54, 0x24, 0x78,                   // mov edx, dword ptr [rsp + 0x78]
+        0xC1, 0xEA, 0x1F,                         // shr edx, 31
+        0x85, 0xD2,                               // test edx, edx
+        0x74, 0x07,                               // je +7 -> 0x12 (jmp TestSphere)
+        0xC6, 0x05, 0, 0, 0, 0, 0x01,             // mov byte ptr [rip + disp32], 1
+        0xFF, 0x25, 0x00, 0x00, 0x00, 0x00,       // jmp qword ptr [rip + 0]
+        0, 0, 0, 0, 0, 0, 0, 0,                   // testSphereAddr (exe+0x28D2BB0)
+    };
+    std::memcpy(code + 13, &disp32, 4);
+    std::memcpy(code + 24, &testSphereAddr, 8);
+    std::memcpy(out, code, sizeof(code));
+    return kSite1CallStubBytes;
+}
+
+// Encodes Site 2's call TestSphere stub (31 bytes):
+//   mov edx, dword ptr [rbx + 0x34]; shr edx, 31; test edx, edx; je +7;
+//   mov byte ptr [rip + seenDisp32], 1; jmp qword ptr [rip + 0] -> testSphereAddr.
+// In Site 2, rbx holds jobCtx (saved from rcx at entry); [rbx + 0x34] is the [cullView + 0x688] copy from JobBuilder.
+inline size_t encodeSite2CallStub(uint8_t* out, size_t cap, uintptr_t stubRuntimeAddr,
+                                  uintptr_t seenFlagAddr, uintptr_t testSphereAddr) noexcept {
+    if (!out || cap < kSite2CallStubBytes) return 0u;
+    const intptr_t disp = static_cast<intptr_t>(seenFlagAddr) - static_cast<intptr_t>(stubRuntimeAddr + 0x11u);
+    if (disp < INT32_MIN || disp > INT32_MAX) return 0u;
+    const int32_t disp32 = static_cast<int32_t>(disp);
+    uint8_t code[kSite2CallStubBytes] = {
+        0x8B, 0x53, 0x34,                         // mov edx, dword ptr [rbx + 0x34]
+        0xC1, 0xEA, 0x1F,                         // shr edx, 31
+        0x85, 0xD2,                               // test edx, edx
+        0x74, 0x07,                               // je +7 -> 0x11 (jmp TestSphere)
+        0xC6, 0x05, 0, 0, 0, 0, 0x01,             // mov byte ptr [rip + disp32], 1
+        0xFF, 0x25, 0x00, 0x00, 0x00, 0x00,       // jmp qword ptr [rip + 0]
+        0, 0, 0, 0, 0, 0, 0, 0,                   // testSphereAddr (exe+0x28D2BB0)
+    };
+    std::memcpy(code + 12, &disp32, 4);
+    std::memcpy(code + 23, &testSphereAddr, 8);
+    std::memcpy(out, code, sizeof(code));
+    return kSite2CallStubBytes;
+}
+
 // ---- telemetry & log formats ----------------------------------------------------------------------------------------------------
 constexpr uint64_t kHeartbeatMs = 600000ull;   // 10 minutes (matches terrain_cull_cover)
 
@@ -331,12 +466,15 @@ inline int formatFirstRouted(char* out, size_t cap, uint64_t rightEyeBit) noexce
 }
 
 inline int formatHeartbeat(char* out, size_t cap, uint64_t occFrames, uint64_t rightTagged,
-                           bool seenMinMax, bool seenBox, bool seenAabb) noexcept {
+                           bool seenMinMax, bool seenBox, bool seenAabb,
+                           bool seenSite1 = false, bool seenSite2 = false) noexcept {
     return std::snprintf(out, cap,
                          "vr occlusion eye: 10m heartbeat - stereo frames=%llu, right-eye cull views tagged=%llu, "
-                         "slot-1 perspective Proj8 reached (MinMax=%u, Box=%u, AABB=%u)",
+                         "slot-1 perspective Proj8 reached (MinMax=%u, Box=%u, AABB=%u), "
+                         "per-view TestSphere routed (Site1=%u, Site2=%u)",
                          static_cast<unsigned long long>(occFrames), static_cast<unsigned long long>(rightTagged),
-                         seenMinMax ? 1u : 0u, seenBox ? 1u : 0u, seenAabb ? 1u : 0u);
+                         seenMinMax ? 1u : 0u, seenBox ? 1u : 0u, seenAabb ? 1u : 0u,
+                         seenSite1 ? 1u : 0u, seenSite2 ? 1u : 0u);
 }
 
 }  // namespace vr_occ_eye

@@ -85,14 +85,15 @@ static void caseSelectionAndTagging() {
           "C1 parseEnabled disables for off, 0, and false");
 
     // Heartbeat line stays plain ASCII (no em-dash or non-ASCII bytes).
-    char hb[320] = {};
-    vo::formatHeartbeat(hb, sizeof(hb), 120u, 240u, true, true, true);
+    char hb[384] = {};
+    vo::formatHeartbeat(hb, sizeof(hb), 120u, 240u, true, true, true, true, true);
     bool asciiOnly = true;
     for (const char* p = hb; *p; ++p) {
         if (static_cast<unsigned char>(*p) >= 0x80u) asciiOnly = false;
     }
-    check(asciiOnly && std::strstr(hb, "MinMax=1, Box=1, AABB=1") != nullptr,
-          "C1 heartbeat log line is plain ASCII and prints per-site flags");
+    check(asciiOnly && std::strstr(hb, "MinMax=1, Box=1, AABB=1") != nullptr &&
+              std::strstr(hb, "Site1=1, Site2=1") != nullptr,
+          "C1 heartbeat log line is plain ASCII and prints Proj8 and per-view TestSphere flags");
 }
 
 static void caseSlotAndProjection() {
@@ -115,6 +116,12 @@ static void caseSlotAndProjection() {
     }
     check(vo::resolveOccSlot(0u) == 0xFFFFFFFFu, "C2 zero view mask maps to invalid slot");
     check(!vo::isPerspectiveSlot(0xFFFFFFFFu), "C2 invalid slot is not perspective");
+
+    // Per-view literal-slot-0 TestSphere callers (Site 1 and Site 2) map bit-31 tagged flags -> slot 1, else 0.
+    check(vo::resolveLiteralSiteSlot(0x00000001u) == 0u, "C2 untagged flags map to slot 0 at Site 1/2");
+    check(vo::resolveLiteralSiteSlot(vo::tagRightEyeFlags(0x00000001u)) == 1u,
+          "C2 right-eye tagged flags map to slot 1 at Site 1/2");
+    check(vo::resolveLiteralSiteSlot(0u) == 0u, "C2 zero flags map to slot 0 at Site 1/2");
 }
 
 struct SyntheticPe {
@@ -137,6 +144,11 @@ struct SyntheticPe {
         std::memcpy(buf.data() + vo::kTestAabbBranchRva, vo::kTestAabbBranch, sizeof(vo::kTestAabbBranch));
         std::memcpy(buf.data() + vo::kProj8Rva, vo::kProj8Head, sizeof(vo::kProj8Head));
         std::memcpy(buf.data() + vo::kProj8NonzeroRva, vo::kProj8NonzeroHead, sizeof(vo::kProj8NonzeroHead));
+        std::memcpy(buf.data() + vo::kJobBuilderCopyFlagsRva, vo::kJobBuilderCopyFlags, sizeof(vo::kJobBuilderCopyFlags));
+        std::memcpy(buf.data() + vo::kSite1Rva, vo::kSite1Head, sizeof(vo::kSite1Head));
+        std::memcpy(buf.data() + vo::kSite1CallBlockRva, vo::kSite1Call, sizeof(vo::kSite1Call));
+        std::memcpy(buf.data() + vo::kSite2Rva, vo::kSite2Head, sizeof(vo::kSite2Head));
+        std::memcpy(buf.data() + vo::kSite2CallBlockRva, vo::kSite2Call, sizeof(vo::kSite2Call));
     }
     void setStamp(uint32_t ts) { std::memcpy(buf.data() + 0x100u + 8u, &ts, 4); }
     void setImageSize(uint32_t sz) { std::memcpy(buf.data() + 0x100u + 0x50u, &sz, 4); }
@@ -145,7 +157,12 @@ struct SyntheticPe {
 static void caseLocate() {
     SyntheticPe pe;
     vo::Located loc;
-    check(vo::locate(pe.buf.data(), pe.buf.size(), &loc), "C3 valid build 337337 image passes all 9 pins");
+    check(vo::locate(pe.buf.data(), pe.buf.size(), &loc), "C3 valid build 337337 image passes all 14 pins");
+
+    // TestSphere entry bytes are intentionally not pinned so PR #355 install order stays independent.
+    pe.buf[vo::kTestSphereRva] = 0xE9u;
+    check(vo::locate(pe.buf.data(), pe.buf.size(), &loc), "C3 TestSphere entry hook does not break locate");
+    pe.buf[vo::kTestSphereRva] = 0u;
 
     pe.setStamp(vo::kExpectedTimestamp + 1u);
     check(!vo::locate(pe.buf.data(), pe.buf.size(), &loc), "C3 wrong PE timestamp stands down");
@@ -159,6 +176,8 @@ static void caseLocate() {
         vo::kOccUpdateRva, vo::kCopyCullViewRva, vo::kCopyCullViewCopyBlockRva,
         vo::kMapViewMaskToOccSlotRva, vo::kTestMinMaxBranchRva, vo::kTestBoxBranchRva,
         vo::kTestAabbBranchRva, vo::kProj8Rva, vo::kProj8NonzeroRva,
+        vo::kJobBuilderCopyFlagsRva, vo::kSite1Rva, vo::kSite1CallBlockRva,
+        vo::kSite2Rva, vo::kSite2CallBlockRva,
     };
     for (uint32_t rva : pinRvas) {
         pe.buf[rva] ^= 0xFFu;
@@ -190,6 +209,38 @@ static void caseStubEncoders() {
     int32_t disp = 0;
     std::memcpy(&disp, projBuf + 21, 4);
     check(stubAddr + 0x1Au + static_cast<intptr_t>(disp) == seenAddr, "C4 Proj8 dispatch stub RIP-relative flag address exact");
+
+    uint8_t s1Entry[64] = {};
+    const size_t s1eLen = vo::encodeSite1EntryStub(s1Entry, sizeof(s1Entry));
+    check(s1eLen == vo::kSite1EntryStubBytes && s1Entry[0] == 0x44u && s1Entry[1] == 0x89u &&
+              s1Entry[2] == 0x44u && s1Entry[3] == 0x24u && s1Entry[4] == 0x18u &&
+              s1Entry[5] == 0xFFu && s1Entry[6] == 0x25u,
+          "C4 Site 1 entry stub encodes mov [rsp+0x18], r8d + jmp [rip+0]");
+
+    uint8_t s1Call[64] = {};
+    const uintptr_t s1StubAddr = 0x1420001C0ull;
+    const uintptr_t s1SeenAddr = 0x142001003ull;
+    const uintptr_t tsAddr = 0x1428D2BB0ull;
+    const size_t s1cLen = vo::encodeSite1CallStub(s1Call, sizeof(s1Call), s1StubAddr, s1SeenAddr, tsAddr);
+    int32_t s1Disp = 0;
+    uintptr_t s1Target = 0;
+    std::memcpy(&s1Disp, s1Call + 13, 4);
+    std::memcpy(&s1Target, s1Call + 24, 8);
+    check(s1cLen == vo::kSite1CallStubBytes && s1Call[0] == 0x8Bu && s1Call[3] == 0x78u &&
+              s1StubAddr + 0x12u + static_cast<intptr_t>(s1Disp) == s1SeenAddr && s1Target == tsAddr,
+          "C4 Site 1 call stub reads [rsp+0x78], updates seenSite1 RIP-relative, and jumps to TestSphere");
+
+    uint8_t s2Call[64] = {};
+    const uintptr_t s2StubAddr = 0x142000200ull;
+    const uintptr_t s2SeenAddr = 0x142001004ull;
+    const size_t s2cLen = vo::encodeSite2CallStub(s2Call, sizeof(s2Call), s2StubAddr, s2SeenAddr, tsAddr);
+    int32_t s2Disp = 0;
+    uintptr_t s2Target = 0;
+    std::memcpy(&s2Disp, s2Call + 12, 4);
+    std::memcpy(&s2Target, s2Call + 23, 8);
+    check(s2cLen == vo::kSite2CallStubBytes && s2Call[0] == 0x8Bu && s2Call[1] == 0x53u && s2Call[2] == 0x34u &&
+              s2StubAddr + 0x11u + static_cast<intptr_t>(s2Disp) == s2SeenAddr && s2Target == tsAddr,
+          "C4 Site 2 call stub reads [rbx+0x34], updates seenSite2 RIP-relative, and jumps to TestSphere");
 }
 
 #ifdef EDVR_VR_OCCLUSION_EYE_TEST
@@ -225,8 +276,13 @@ struct SyntheticExecImage {
         commit(0, 0x1000u, PAGE_READWRITE);
         commit(0x285F000u, 0x4000u, PAGE_EXECUTE_READWRITE);   // occ_update + copyCullView
         commit(0x288A000u, 0x1000u, PAGE_EXECUTE_READWRITE);   // mapViewMaskToOccSlot
-        commit(0x28D1000u, 0x3000u, PAGE_EXECUTE_READWRITE);   // TestMinMaxAABB + TestBox + TestAABB
+        commit(0x28D1000u, 0x3000u, PAGE_EXECUTE_READWRITE);   // TestMinMaxAABB + TestBox + TestAABB + TestSphere
         commit(0x28D9000u, 0x1000u, PAGE_EXECUTE_READWRITE);   // Proj8 + Proj8_nonzero
+        commit(0x3619000u, 0x1000u, PAGE_EXECUTE_READWRITE);   // JobBuilder flags-copy pin
+        commit(0x3640000u, 0x1000u, PAGE_EXECUTE_READWRITE);   // Site 1 per-view TestSphere wrapper
+        commit(0x3648000u, 0x1000u, PAGE_EXECUTE_READWRITE);   // Site 2 worker-job TestSphere wrapper
+        commit(0x5F50000u, 0x1000u, PAGE_READWRITE);           // Site 1 enable global byte (exe+0x5F50DE7)
+        base[0x5F50DE7u] = 1u;
 
         // PE32+ header
         const uint32_t peOff = 0x100u;
@@ -324,10 +380,68 @@ struct SyntheticExecImage {
         emitBranchWrapper(vo::kTestBoxBranchRva, vo::kTestBoxBranch, false);
         emitBranchWrapper(vo::kTestAabbBranchRva, vo::kTestAabbBranch, true);
 
+        // 6. Synthetic TestSphere at kTestSphereRva: records received slot (edx) into *(uint32_t*)rcx and returns 1.
+        {
+            const uint8_t testSphereCode[] = {
+                0x89, 0x11,                               // mov dword ptr [rcx], edx
+                0xB0, 0x01,                               // mov al, 1
+                0xC3,                                     // ret
+            };
+            std::memcpy(base + vo::kTestSphereRva, testSphereCode, sizeof(testSphereCode));
+        }
+
+        // 7. JobBuilder flags-copy pin at kJobBuilderCopyFlagsRva.
+        std::memcpy(base + vo::kJobBuilderCopyFlagsRva, vo::kJobBuilderCopyFlags, sizeof(vo::kJobBuilderCopyFlags));
+
+        // 8. Synthetic Site 1 at kSite1Rva (exact pinned head, stack depth, clobbered r8d, and exact pinned call block).
+        {
+            uint8_t* p = base + vo::kSite1Rva;
+            std::memcpy(p, vo::kSite1Head, sizeof(vo::kSite1Head));
+            const uint8_t body[] = {
+                0x48, 0x8B, 0xD9,                         // mov rbx, rcx
+                0x74, 0x4F,                               // je 0x3640A94
+                0x41, 0xF6, 0xC0, 0x01,                   // test r8b, 1
+                0x74, 0x49,                               // je 0x3640A94
+                0x41, 0xB8, 0xEF, 0xBE, 0xAD, 0xDE,       // mov r8d, 0xDEADBEEF (proves stub reads spilled [rsp+0x78])
+                0xEB, 0x27,                               // jmp 0x3640A7A (next RIP 0x3640A53 + 0x27 = 0x3640A7A)
+            };
+            std::memcpy(p + sizeof(vo::kSite1Head), body, sizeof(body));
+            std::memcpy(base + vo::kSite1CallBlockRva, vo::kSite1Call, sizeof(vo::kSite1Call));
+            const uint8_t epilogue[] = {
+                0x84, 0xC0, 0x0F, 0x94, 0xC0,             // test al, al; sete al
+                0x48, 0x83, 0xC4, 0x50, 0x5B, 0xC3,       // add rsp, 0x50; pop rbx; ret
+                0x32, 0xC0,                               // xor al, al (0x3640A94)
+                0x48, 0x83, 0xC4, 0x50, 0x5B, 0xC3,       // add rsp, 0x50; pop rbx; ret
+            };
+            std::memcpy(base + vo::kSite1CallBlockRva + sizeof(vo::kSite1Call), epilogue, sizeof(epilogue));
+        }
+
+        // 9. Synthetic Site 2 at kSite2Rva (exact pinned head, stack depth, rbx = jobCtx, and exact pinned call block).
+        {
+            uint8_t* p = base + vo::kSite2Rva;
+            std::memcpy(p, vo::kSite2Head, sizeof(vo::kSite2Head));
+            const uint8_t body[] = {
+                0x75, 0x50,                               // jne 0x36482A2
+                0x48, 0x8B, 0x0B,                         // mov rcx, qword ptr [rbx] (occSys)
+                0xEB, 0x39,                               // jmp 0x3648290 (next RIP 0x3648257 + 0x39 = 0x3648290)
+            };
+            std::memcpy(p + sizeof(vo::kSite2Head), body, sizeof(body));
+            std::memcpy(base + vo::kSite2CallBlockRva, vo::kSite2Call, sizeof(vo::kSite2Call));
+            const uint8_t epilogue[] = {
+                0x48, 0x83, 0xC4, 0x50, 0x5B, 0xC3,       // add rsp, 0x50; pop rbx; ret
+                0xB0, 0x01,                               // mov al, 1 (0x36482A2)
+                0x48, 0x83, 0xC4, 0x50, 0x5B, 0xC3,       // add rsp, 0x50; pop rbx; ret
+            };
+            std::memcpy(base + vo::kSite2CallBlockRva + sizeof(vo::kSite2Call), epilogue, sizeof(epilogue));
+        }
+
         FlushInstructionCache(GetCurrentProcess(), base + 0x285F000u, 0x4000u);
         FlushInstructionCache(GetCurrentProcess(), base + 0x288A000u, 0x1000u);
         FlushInstructionCache(GetCurrentProcess(), base + 0x28D1000u, 0x3000u);
         FlushInstructionCache(GetCurrentProcess(), base + 0x28D9000u, 0x1000u);
+        FlushInstructionCache(GetCurrentProcess(), base + 0x3619000u, 0x1000u);
+        FlushInstructionCache(GetCurrentProcess(), base + 0x3640000u, 0x1000u);
+        FlushInstructionCache(GetCurrentProcess(), base + 0x3648000u, 0x1000u);
     }
     ~SyntheticExecImage() {
         if (base) VirtualFree(base, 0, MEM_RELEASE);
@@ -339,8 +453,27 @@ static void caseLiveHooksAndStubs() {
     using CopyCullViewFn = void (__fastcall*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t);
     using MapSlotFn = uint32_t (__fastcall*)(uintptr_t, uint32_t);
     using SiteFn = uint32_t (__fastcall*)(uint32_t);
+    using Site1Fn = uint8_t (__fastcall*)(uintptr_t, uintptr_t, uint32_t);
+    using Site2Fn = uint8_t (__fastcall*)(uintptr_t, uintptr_t);
 
     SyntheticExecImage img;
+    const auto callSite1 = reinterpret_cast<Site1Fn>(img.base + vo::kSite1Rva);
+    const auto callSite2 = reinterpret_cast<Site2Fn>(img.base + vo::kSite2Rva);
+
+    // 0. Unpatched baseline: both Site 1 and Site 2 pass hardcoded slot 0 even with bit 31 set.
+    {
+        uint32_t recordedSlot = 99u;
+        uint8_t jobCtx[0x40] = {};
+        const uintptr_t recPtr = reinterpret_cast<uintptr_t>(&recordedSlot);
+        std::memcpy(jobCtx, &recPtr, sizeof(recPtr));
+        const uint32_t tagged = vo::tagRightEyeFlags(0x00000001u);
+        std::memcpy(jobCtx + vo::kJobCtxViewFlagsOff, &tagged, 4);
+        callSite1(recPtr, 0, tagged);
+        check(recordedSlot == 0u, "C5 unpatched Site 1 passes literal slot 0 even for right eye");
+        recordedSlot = 99u;
+        callSite2(reinterpret_cast<uintptr_t>(jobCtx), 0);
+        check(recordedSlot == 0u, "C5 unpatched Site 2 passes literal slot 0 even for right eye");
+    }
 
     // 1. Flat-only install stands down without touching a single byte.
     edvr::vrOcclusionEyeTestReset();
@@ -444,8 +577,38 @@ static void caseLiveHooksAndStubs() {
     check(callMinMax(2u) == 20u && callBox(2u) == 20u && callAabb(2u) == 20u,
           "C5 slot 2 (shadow cascade) still calls orthographic Proj8_nonzero across all three test functions");
 
+    // Execute BOTH routed per-view TestSphere callers (Site 1 and Site 2) live!
+    {
+        uint32_t recordedSlot = 99u;
+        const uintptr_t recPtr = reinterpret_cast<uintptr_t>(&recordedSlot);
+        uint8_t jobCtx[0x40] = {};
+        std::memcpy(jobCtx, &recPtr, sizeof(recPtr));
+
+        // Left eye (untagged flags) -> slot 0, seenSite1/2 remain false.
+        callSite1(recPtr, 0, leftFlags);
+        check(recordedSlot == 0u && !edvr::vrOcclusionEyeTestState().seenSite1,
+              "C5 routed Site 1 passes slot 0 for left-eye untagged flags");
+        recordedSlot = 99u;
+        std::memcpy(jobCtx + vo::kJobCtxViewFlagsOff, &leftFlags, 4);
+        callSite2(reinterpret_cast<uintptr_t>(jobCtx), 0);
+        check(recordedSlot == 0u && !edvr::vrOcclusionEyeTestState().seenSite2,
+              "C5 routed Site 2 passes slot 0 for left-eye untagged flags");
+
+        // Right eye (bit-31 tagged flags) -> slot 1, seenSite1/2 latch true!
+        recordedSlot = 99u;
+        callSite1(recPtr, 0, rightFlags);
+        check(recordedSlot == 1u && edvr::vrOcclusionEyeTestState().seenSite1,
+              "C5 routed Site 1 passes slot 1 for right-eye tagged flags and latches seenSite1");
+        recordedSlot = 99u;
+        std::memcpy(jobCtx + vo::kJobCtxViewFlagsOff, &rightFlags, 4);
+        callSite2(reinterpret_cast<uintptr_t>(jobCtx), 0);
+        check(recordedSlot == 1u && edvr::vrOcclusionEyeTestState().seenSite2,
+              "C5 routed Site 2 passes slot 1 for right-eye tagged flags and latches seenSite2");
+    }
+
     const auto st = edvr::vrOcclusionEyeTestState();
-    check(st.seenMinMax && st.seenBox && st.seenAabb, "C5 all three Proj8 stubs recorded slot-1 perspective hits");
+    check(st.seenMinMax && st.seenBox && st.seenAabb && st.seenSite1 && st.seenSite2,
+          "C5 all three Proj8 stubs and both per-view TestSphere stubs recorded slot-1 hits");
     check(st.stereoFrames == 1u && st.rightTagged == 1u, "C5 telemetry counts stereo frame and right-eye tag");
 
     // Flat profile / slot1Ready == 0 disables tagging cleanly.
@@ -471,6 +634,19 @@ static void caseLiveHooksAndStubs() {
     check(edvr::vrOcclusionEyeTestState().liveRightBit == 0u, "C5 while off, occ_update bypasses detour and keeps liveRightBit 0");
     check(runCopy(kRightBit, 0x00000001u) == 0x00000001u, "C5 while off, right eye is untagged (stock slot 0 behavior)");
     check(callMapSlot(0, 0x00000001u) == 0u, "C5 while off, untagged right eye maps to stock slot 0");
+    {
+        uint32_t recordedSlot = 99u;
+        const uintptr_t recPtr = reinterpret_cast<uintptr_t>(&recordedSlot);
+        uint8_t jobCtx[0x40] = {};
+        std::memcpy(jobCtx, &recPtr, sizeof(recPtr));
+        const uint32_t offFlags = runCopy(kRightBit, 0x00000001u);
+        std::memcpy(jobCtx + vo::kJobCtxViewFlagsOff, &offFlags, 4);
+        callSite1(recPtr, 0, offFlags);
+        check(recordedSlot == 0u, "C5 while off, Site 1 passes stock slot 0");
+        recordedSlot = 99u;
+        callSite2(reinterpret_cast<uintptr_t>(jobCtx), 0);
+        check(recordedSlot == 0u, "C5 while off, Site 2 passes stock slot 0");
+    }
     edvr::vrOcclusionEyeTestSetEnabled(true);
     callOccUpdate(reinterpret_cast<uintptr_t>(renderer.data()));
     check(edvr::vrOcclusionEyeTestState().enabled && edvr::vrOcclusionEyeTestState().liveRightBit == kRightBit,
@@ -485,6 +661,11 @@ static void caseLiveHooksAndStubs() {
               std::memcmp(img.base + vo::kTestBoxBranchRva, vo::kTestBoxBranch, sizeof(vo::kTestBoxBranch)) == 0 &&
               std::memcmp(img.base + vo::kTestAabbBranchRva, vo::kTestAabbBranch, sizeof(vo::kTestAabbBranch)) == 0,
           "C5 reset restores all three Proj8_nonzero call-site bytes verbatim");
+    check(std::memcmp(img.base + vo::kSite1Rva, vo::kSite1Head, sizeof(vo::kSite1Head)) == 0 &&
+              std::memcmp(img.base + vo::kSite1CallBlockRva, vo::kSite1Call, sizeof(vo::kSite1Call)) == 0 &&
+              std::memcmp(img.base + vo::kSite2Rva, vo::kSite2Head, sizeof(vo::kSite2Head)) == 0 &&
+              std::memcmp(img.base + vo::kSite2CallBlockRva, vo::kSite2Call, sizeof(vo::kSite2Call)) == 0,
+          "C5 reset restores Site 1 entry, Site 1 call, and Site 2 call bytes verbatim");
 }
 
 static void caseWiring(const std::string& root) {
