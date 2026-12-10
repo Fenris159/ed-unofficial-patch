@@ -161,7 +161,8 @@ def fetch(dest):
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("xb") as stream:
                 stream.write(data)
-    except OSError:
+    except BaseException:
+        # Ctrl+C must not leave a partial cache that a later fetch refuses.
         shutil.rmtree(dest)
         raise
     print(f"Streamline SDK {TAG} verified and installed to {dest} (commit {COMMIT})")
@@ -270,6 +271,21 @@ def self_test():
         def test_reject_unpinned_archive_before_writing(self):
             self.assertIn("archive size or SHA-256", self.fetch_archive(2, archive_pin="0" * 64))
             self.assertFalse(self.dest.exists())
+
+        def test_interrupted_publication_can_be_retried(self):
+            original_open = Path.open
+
+            def interrupt(path, mode="r", *args, **kwargs):
+                if path == self.dest / dll and mode == "xb":
+                    raise KeyboardInterrupt
+                return original_open(path, mode, *args, **kwargs)
+
+            with mock.patch.object(Path, "open", interrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    self.fetch_archive(0)
+            self.assertFalse(self.dest.exists(), "interrupted fetch left an unusable SDK cache")
+            self.fetch_archive(0)
+            self.run_cli(["--verify", str(self.dest)], 0)
 
         def test_reject_file_hash_mismatch_before_writing(self):
             self.files[marker] = b"wrong!\n"
