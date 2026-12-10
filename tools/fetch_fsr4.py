@@ -37,6 +37,7 @@ import argparse
 import hashlib
 import os
 import shutil
+import stat
 import struct
 import sys
 import tempfile
@@ -140,6 +141,19 @@ def download_file(source, timeout=300):
         return response.read()
 
 
+def check_destination(dest):
+    """Refuse writes through a linked SDK or ancestor, including Windows junctions."""
+    for path in (*reversed(dest.parents), dest):
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError("SDK destination crosses a link or reparse point: %s" % path)
+        if not stat.S_ISDIR(info.st_mode):
+            raise ValueError("SDK destination crosses a non-directory: %s" % path)
+
+
 def fetch(dest, dry_run=False, downloader=download_file):
     if dry_run:
         print("Would fetch AMD FidelityFX SDK %s (%s) at %s from %s" % (SDK_VERSION, RUNTIME_VERSION, COMMIT, URL))
@@ -148,6 +162,8 @@ def fetch(dest, dry_run=False, downloader=download_file):
         print("(dry run) no network, directories, or files were touched")
         return 0
 
+    dest = os.path.abspath(dest)
+    check_destination(Path(dest))
     problems = verify(dest, quiet=True)
     if not problems:
         print("FidelityFX SDK already verified at %s" % dest)
@@ -177,13 +193,15 @@ def fetch(dest, dry_run=False, downloader=download_file):
             path = Path(staged) / Path(rel)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
+        check_destination(Path(dest))
         os.makedirs(parent, exist_ok=True)
         publish = tempfile.mkdtemp(prefix=".fsr4-publish-", dir=parent)
         shutil.rmtree(publish)
         shutil.copytree(staged, publish)
+        check_destination(Path(dest))
         if os.path.exists(dest):
             backup = dest + ".fsr4-old"
-            if os.path.exists(backup):
+            if os.path.lexists(backup):
                 raise OSError("refusing to overwrite existing backup %s" % backup)
             os.replace(dest, backup)
         try:
@@ -361,6 +379,66 @@ def self_test():
             code = fetch(dest, downloader=lambda source: by_source[source])
             expect("replacement", code == 0 and not verify(dest, quiet=True) and
                    not os.path.exists(dest + ".fsr4-old"), "a good replacement did not land cleanly")
+
+            # Updating through a link must not replace the link or write into its owner.
+            for route in ("destination", "ancestor"):
+                owner = Path(base, "linked-owner-" + route)
+                owner.mkdir()
+                Path(owner, "LICENSE.txt").write_bytes(b"owner's existing SDK")
+                linked = Path(base, "linked-sdk-" + route)
+                try:
+                    linked.symlink_to(owner, target_is_directory=True)
+                except OSError:
+                    print("fetch_fsr4: native link fixture skipped (symlinks unavailable)")
+                else:
+                    linked_dest = linked if route == "destination" else linked / "new-sdk"
+                    output = io.StringIO()
+                    with mock.patch("urllib.request.urlopen", side_effect=lambda req, **_kw: io.BytesIO(responses[req.full_url])), \
+                            contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                        code = main(["--dest", str(linked_dest)])
+                    expect("linked-destination", code == 2 and "link or reparse point" in output.getvalue(),
+                           "a linked destination or ancestor was not refused")
+                    expect("linked-owner-kept", linked.is_symlink() and
+                           sorted(p.name for p in owner.iterdir()) == ["LICENSE.txt"] and
+                           (owner / "LICENSE.txt").read_bytes() == b"owner's existing SDK",
+                           "fetch changed a link or its owning SDK")
+                    expect("linked-no-backup", not os.path.lexists(str(linked_dest) + ".fsr4-old"),
+                           "fetch left a backup while refusing a linked SDK")
+
+            # A dangling backup link is occupied too, and must never be replaced.
+            blocked = Path(base, "blocked-sdk")
+            blocked.mkdir()
+            (blocked / "LICENSE.txt").write_bytes(b"existing SDK")
+            backup_link = Path(str(blocked) + ".fsr4-old")
+            try:
+                backup_link.symlink_to(Path(base, "absent-backup-owner"), target_is_directory=True)
+            except OSError:
+                print("fetch_fsr4: dangling backup fixture skipped (symlinks unavailable)")
+            else:
+                output = io.StringIO()
+                with mock.patch("urllib.request.urlopen", side_effect=lambda req, **_kw: io.BytesIO(responses[req.full_url])), \
+                        contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                    code = main(["--dest", str(blocked)])
+                expect("dangling-backup", code == 2 and "refusing to overwrite existing backup" in output.getvalue() and
+                       backup_link.is_symlink() and sorted(p.name for p in blocked.iterdir()) == ["LICENSE.txt"] and
+                       (blocked / "LICENSE.txt").read_bytes() == b"existing SDK",
+                       "fetch replaced a dangling backup link or the existing SDK")
+
+            # Exercise Windows junction/reparse metadata even without symlink privileges.
+            from types import SimpleNamespace
+            original_lstat = Path.lstat
+            for reparse in (Path(dest), Path(dest).parent):
+                def lstat(path, *args, **kwargs):
+                    if path == reparse:
+                        return SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+                    return original_lstat(path, *args, **kwargs)
+
+                output = io.StringIO()
+                with mock.patch.object(Path, "lstat", lstat), \
+                        contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                    code = main(["--dest", dest])
+                expect("reparse-destination", code == 2 and "link or reparse point" in output.getvalue(),
+                       "an SDK behind a junction/reparse point was reused")
             sdk_paths.check_fetch_default(default_dest, "fsr4-sdk", expect, main)
             dry_parent = os.path.join(base, "dry-parent")
             dry_dest = os.path.join(dry_parent, "dry")
