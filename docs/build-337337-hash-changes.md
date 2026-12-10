@@ -3,44 +3,56 @@
 ## Status
 
 - **State (2026-12-10): complete one-stop shader hash reference for game build
-  `337337` (#387), covering all `474` unique `src/` shader hashes (`290`
-  shifted + `172` confirmed unchanged + `17` non-stock/open, minus `5`
-  fixture/dump-only `shader_map` entries), `15` tools/trace-only hashes
-  (`489` ED-UP-referenced hashes total), and linking all `8,155` stock DXBC
-  shaders in `docs/build-337337-stock-shaders.md`.**
+  `337337` (#387), covering all `474` historical unique `src/` shader hashes
+  (`290` shifted + `172` confirmed unchanged + `15` non-stock + `2`
+  live-role-resolved, minus `5` fixture/dump-only `shader_map` entries), `15`
+  tools/trace-only hashes (`489` ED-UP-referenced hashes total), and linking
+  all `8,155` stock DXBC shaders in `docs/build-337337-stock-shaders.md`.**
 - **Shifted pairs (`290` in `shader_map` + pending, plus `7` trace-only):**
   - **46 newly resolved pure CB/patch pairs (pending application):** staged in
     `.agents/build-337337/shader_archive_pending.txt` (`35` stock `cb1` + `10`
     stock radar `cb2` + `1` ED-UP `engineVelocityPatchPs`, all `0` ambiguity;
     `24214E7C45496BE0 -> 1EEA0A40E001BB7A` also moves `ForwardColumns` row
     `8 -> 7`).
-  - **1 proven stock interface rewrite (`DF3503CD07F9B10C -> 2A6B42C61152A2B2`):**
+  - **1 proven stock interface rewrite (`DF3503CD07F9B10C ->
+    2A6B42C61152A2B2`):**
     reproduced bit-for-bit; held out of blind text-swap so `srv_turret_hud_shader.h`
     signature C and the live build-337337 radar disc PS update together.
-  - **13 in PR #396 (`1fc26d2f`, all CI checks green):** pending CODEOWNER
-    merge into `development` (`12` `cb1` + `CB53257EFE8B1696 ->
+  - **13 from PR #396 (`1fc26d2f`), merged into `development` at `06bc1cc0`:**
+    (`12` `cb1` + `CB53257EFE8B1696 ->
     1DDFB30B70E72A50` `cb1 + cb2`). PR #357 (`0e263f04`) also adopts
     `6B8C26FAC5558C6C -> 04E1EB5F97868490`.
-  - **230 already applied on `development`:** in `.agents/build-337337/shader_map.txt`
+  - **230 applied before PR #396 on `development`:** in
+    `.agents/build-337337/shader_map.txt`
     (`221` stock + `7` ED-UP patcher reproductions + `2` EDHM `t120` — `100%`
     proven; `225` in `src/`, `5` fixture/dump-only).
   - **7 trace-only `cb1` PS pairs (not in `src/`):** proven from stock
     archives and corroborated live; cover `174` unsupported saved events in
     `tools/flat_temporal_test/traces/*.bin` (kept outside the `46` pending
     `src/` pairs).
-- **Confirmed unchanged (`172` `src/` hashes + `3` tools-only, `before == after`):**
+- **Confirmed unchanged (`172` `src/` hashes + `3` tools-only, `before ==
+  after`):**
   - **150 pre-existing on `development` & PR #396:** `143` stock + `2` EDHM
     (`BE02244365AD810C`, `CDDFE2157F5654B8`) on `development` + `5` stock
     confirmed in PR #396 (`1fc26d2f`; `149` in PR #396's `docs/build-337337.md`
     plus `4EDE4BC9003BE352` in `srv_turret.cpp`).
-  - **22 newly verified** in `.agents/build-337337/shader_archive_unchanged.txt`
+  - **22 newly verified** in
+    `.agents/build-337337/shader_archive_unchanged.txt`
     (`15` stock + `7` EDHM overrides with `0` edits on override and stock).
   - **3 tools-code-only stock unchanged:** `8A08FF781272C5F6`,
     `912477AEF6958379` (also `srv_turret_math.h:22` comment), `DFED8E1C9E191BEC`.
-- **Non-stock & open (`17` `src/` hashes):** `3` ED-UP self-hashes
-  (`1FBA99C4911D7ACF`, `DB113566B6A59C5B`, `1F8D73118F42ED8B`), `12` pending
-  EDHM overrides, and `2` remaining unresolved stock radar hashes
-  (`8C08EB252B0F6095`, `F8D8A92E96419901`).
+- **Other historical references (`17` `src/` hashes):** `15` non-stock (`3`
+  ED-UP self-hashes (`1FBA99C4911D7ACF`, `DB113566B6A59C5B`,
+  `1F8D73118F42ED8B`), `12` pending EDHM overrides) + `2` now resolved by
+  reported live roles: `8C08EB252B0F6095` covers SRV disc PS `109EC520C264F17A`
+  and ship star-stalk PS `476BFE0758D13373`, both with VS `2A6B42C61152A2B2`;
+  `F8D8A92E96419901` is `kHoloIconCore` VS `855D6B4132A573C7`, with companion
+  PS `A7D3B388586A8A90`. See the attributed F6 report below; these are not
+  byte-exact historical remaps. The four new stock-role annotations leave the
+  `489` historical-reference total unchanged. Of PR #396's `84` open hashes,
+  `72` are now classified/resolved; `12` EDHM hashes remain in `2` files
+  (`18/20` formerly non-zero files drop to `0`), with source application still
+  pending.
 - **Companion docs:** `docs/build-337337-stock-shaders.md` (all `8,155` stock
   build-337337 DXBC shaders) and `docs/build-337337-shader-hashes.md`
   (verification passes and follow-up checklist).
@@ -114,7 +126,15 @@ verified `337337` replacement (`0` ambiguity across all 46: `35` stock `cb1` +
 |---|---|---|---|---|
 | `DF3503CD07F9B10C` | `2A6B42C61152A2B2` | Interface rewrite (`+RADAR_LOCALKEY_COLOUR`, `v1.x->v1.w`; `ForwardColumns 6` unchanged) | `Effects2_Win64_SM50.arc` | `flat_projection_recipes.h`, `holo_families.h`, `srv_turret_hud_shader.h`, `srv_turret_math.h` (+10 tools) |
 
+Use the reported SRV disc PS `109EC520C264F17A` and ship star-stalk PS
+`476BFE0758D13373` with this VS in flat projection. Update turret signature C
+and its VS/PS interface simultaneously for the SRV pair only. These changes
+belong in a separate code PR, outside the one-to-one pure CB/patch map.
+
 ## PR #396 changes (13 pairs, head `1fc26d2f`)
+
+Merged into `development` at `06bc1cc0`; the head below identifies the source
+of these 13 pairs, not an outstanding merge dependency.
 
 | Before (334925) | After (337337) | `b1` edits | Origin | 337337 archive check |
 |---|---|---:|---|---|
@@ -345,12 +365,21 @@ Every shader hash already confirmed unchanged (`0` `cb1` edits, `0` ambiguity) o
 | `912477AEF6958379` | PS | 664 | `Effects_Win64_SM50.arc` | `tools/` + fixture | EDBF live | `flat_shader_classifier_tests.h` (also `srv_turret_math.h:22` comment) |
 | `DFED8E1C9E191BEC` | VS | 768 | `EliteDangerous64.exe` | `tools/` | — | `vr_camera_census_test.cpp` |
 
-## Non-stock & remaining open hashes (17 `src/` hashes)
+## Non-stock and live-role-resolved references (17 historical `src/` hashes)
 
-All remaining shader hashes in `src/` at PR #396 (`1fc26d2f`) that are neither
-shifted nor confirmed unchanged (`3` ED-UP self-hashes + `12` pending EDHM
-overrides + `2` unresolved stock radar hashes; see
-`docs/build-337337-shader-hashes.md` for full verification context):
+These 17 historical references comprise `15` non-stock hashes (`3` ED-UP
+self-hashes + `12` pending EDHM overrides) and `2` now resolved by reported
+live roles. The historical inventory remains `489`: `290 + 172 + 15 + 2 - 5`
+fixture/dump-only entries + `15` tools/trace-only hashes. Four newly annotated
+stock hashes supply roles/companions, not additional historical references.
+
+[ProbabilityEngineer's 2026-12-10 live F6
+report](https://github.com/characterecho-sean/ed-unofficial-patch/pull/398#issuecomment-7587890693)
+identifies the following ship/SRV roles. These are reported live draw pairs,
+not our own patch flight or byte-for-byte historical remaps; the raw captures
+were not independently replayed. The static catalog independently supplies the
+exact stock hashes, stages and byte sizes. See
+`docs/build-337337-shader-hashes.md` for capture context and follow-up steps.
 
 | Hash (`src/` at PR #396) | Category | Status / build-337337 disposition | Primary `src/d3d11/` file |
 |---|---|---|---|
@@ -369,15 +398,15 @@ overrides + `2` unresolved stock radar hashes; see
 | `4F39912FEED610E2` | EDHM pending | `97e6b9ff825cb157-ps.txt` (hooks `cb2`-shifted `3AD8AABF -> 58EB965B`) | `flat_projection_recipes.h` |
 | `9FDA9FAB05B654BD` | EDHM pending | `5d106a121c0a90bc-ps.txt` (hooks `cb2`-shifted `3B3433E4 -> 1DDF92CA`) | `flat_projection_recipes.h` |
 | `0D4329BDF65DE8F7` | EDHM pending | External 2026-10-15 EDHM tone PS (underlying stock `E8948389` unchanged) | `flat_ui_layer_math.h` |
-| `8C08EB252B0F6095` | Stock open | Radar disc PS paired with `DF3503CD -> 2A6B42C6` (shortlist `109EC520` / `476BFE07`) | `flat_projection_recipes.h`, `srv_turret_math.h` |
-| `F8D8A92E96419901` | Stock open | `kHoloIconCore` VS (shortlist `855D6B41` / `A7D3B388`); needs live capture | `holo_families.h` |
+| `8C08EB252B0F6095` | Stock live role resolved | SRV disc PS `109EC520C264F17A` and ship star-stalk PS `476BFE0758D13373`, both with VS `2A6B42C61152A2B2` (`n=6, i=2`). Flat projection needs both PS roles; turret signature C needs only the SRV pair and simultaneous interface update. Not a byte-exact historical remap. | `flat_projection_recipes.h`, `srv_turret_math.h` |
+| `F8D8A92E96419901` | Stock live role resolved | `kHoloIconCore` VS `855D6B4132A573C7`, with companion PS `A7D3B388586A8A90` (`n=6, i=1`, ship radar arrival star). The companion is neither another VS nor a proven remap of historical PS `16196F69ADE35E77`. | `holo_families.h` |
 
-## Already applied on `development` (230 pairs)
+## Applied before PR #396 on `development` (230 pairs)
 
-Complete before/after table of every pair already recorded in
-`.agents/build-337337/shader_map.txt` on `development`, cross-checked against
-build `337337` stock archives (`221` verified with `0` disagreements and `0`
-ambiguity):
+Complete before/after table of the 230 pairs recorded in
+`.agents/build-337337/shader_map.txt` before PR #396 merged into `development`,
+cross-checked against build `337337` stock archives (`221` verified with `0`
+disagreements and `0` ambiguity):
 
 | Before (334925) | After (337337) | `b1` edits | Origin | 337337 archive check |
 |---|---|---:|---|---|
@@ -614,10 +643,12 @@ ambiguity):
 
 ## Complete game build-337337 stock catalog (8,155 shaders)
 
-For every stock DXBC shader shipped in Elite Dangerous build `2026.12.08.337337`
-— including all `7,702` stock shaders not referenced by ED-UP — see
-[`docs/build-337337-stock-shaders.md`](build-337337-stock-shaders.md)
-(`856` VS, `6,606` PS, `693` CS across `EliteDangerous64.exe`,
+For every stock DXBC shader shipped in Elite Dangerous build
+`2026.12.08.337337` — including all `7,698` `stock_only` shaders (`457`
+tracked, including `4` newly identified live-role/companion hashes) — see
+[`docs/build-337337-stock-shaders.md`](build-337337-stock-shaders.md) (`856`
+VS, `6,606` PS, `693` CS across `EliteDangerous64.exe`,
 `Effects_Win64_SM50.arc`, `Effects2_Win64_SM50.arc`, `S1.arc`, and
 `PlanetShaders/*.csa`, with byte sizes, `cb1`-reverse status, build-`334925`
-hashes, ED-UP status, and `164` EDBF live sightings).
+hashes, ED-UP status, `164` EDBF live sightings, and the attributed F6 role
+set).

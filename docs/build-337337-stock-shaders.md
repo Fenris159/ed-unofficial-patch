@@ -2,8 +2,9 @@
 
 ## Status
 
-- **State (2026-12-10): complete static catalog of all `8,155` unique stock DXBC
-  shader blobs shipped in Elite Dangerous build `2026.12.08.337337` (#387).**
+- **State (2026-12-10): complete static catalog of all `8,155` unique stock
+  DXBC shader blobs shipped in Elite Dangerous build `2026.12.08.337337`
+  (#387).**
 - **Stage totals:** `856` VS, `6,606` PS, `693` CS (`8,155` total; `10` hashes
   appear byte-identically in more than one container): `EliteDangerous64.exe`
   (`5,220`), `Effects2_Win64_SM50.arc` (`1,824`), `Effects_Win64_SM50.arc`
@@ -24,15 +25,23 @@
     `DF3503CD -> 2A6B42C6`).
   - `b1_ambiguous` (`15`): reads old `cb1` rows
     `211..220` (`hash_334925 = -`; none is referenced by ED-UP or EDBF live).
-- **ED-UP coverage (`453` tracked stock shaders + `7,702` `stock_only`):**
+- **ED-UP coverage (`457` tracked stock shaders + `7,698` `stock_only`):**
   `221` `mapped_dev` + `13` `mapped_pr396` + `35` `pending_cb1` + `10`
   `pending_cb2` + `1` `pending_rewrite` + `143` `unchanged_dev` + `5`
   `unchanged_pr396` + `15` `unchanged_new` + `7` `trace_only_shifted` + `3`
-  `tools_only_unchanged` + `7,702` `stock_only` = `8,155`. `164` PS rows carry
-  `edbf_live` (all `164/164` hashes and byte sizes verified against this corpus).
+  `tools_only_unchanged` + `3` `live_role_pending` + `1` `live_companion` +
+  `7,698` `stock_only` = `8,155`. `164` PS rows carry `edbf_live` (all
+  `164/164` hashes and byte sizes verified against this corpus).
+- **Reported F6 roles:** ProbabilityEngineer identifies SRV disc PS
+  `109EC520C264F17A` and ship star-stalk PS `476BFE0758D13373`, both with VS
+  `2A6B42C61152A2B2`, plus `kHoloIconCore` VS `855D6B4132A573C7` with companion
+  PS `A7D3B388586A8A90`. The source and evidence limits are below; the four
+  newly annotated stock hashes leave the `489` historical ED-UP-reference total
+  unchanged. PR #396 merged into `development` at `06bc1cc0`; `mapped_pr396` /
+  `unchanged_pr396` retain their provenance labels.
 - **Companion docs:** see `docs/build-337337-hash-changes.md` for all `489`
-  ED-UP-referenced hashes (including non-stock ED-UP/EDHM hashes and `src/` file
-  hits) and `docs/build-337337-shader-hashes.md` for verification details.
+  ED-UP-referenced hashes (including non-stock ED-UP/EDHM hashes and `src/`
+  file hits) and `docs/build-337337-shader-hashes.md` for verification details.
 
 ---
 
@@ -41,6 +50,28 @@
 Sorted by `hash_337337` (16-digit uppercase hex). Every row gives exact DXBC
 stage, container byte size, game file(s), remap classification, `b1` edit count,
 build-`334925` hash, ED-UP status, and external live-sighting corroboration.
+
+[ProbabilityEngineer's 2026-12-10 live F6
+report](https://github.com/characterecho-sean/ed-unofficial-patch/pull/398#issuecomment-7587890693)
+supplies the `f6_live` role set (the shared radar VS, three newly identified
+role hashes and one companion PS). These are attributed reported live pairs,
+not our own patch flight or byte-for-byte historical remaps; raw captures were
+not independently replayed. `live_role_pending` means source application is
+pending, while `live_companion` marks PS `A7D3B388586A8A90` as the companion of
+VS `855D6B4132A573C7`, not another VS or a proven historical PS remap.
+
+The `status`, `b1_edits` and `hash_334925` fields retain their static model
+meaning: `no_b1_shift` / equal hashes do not establish unchanged historical
+bytes for a shader whose interface was rewritten. In particular, the two PS
+roles for historical `8C08EB252B0F6095` and VS role for `F8D8A92E96419901` come
+from the live report, not the `cb1`-only reverse model. The four hashes were
+already stock rows; only their ED-UP/live annotations change.
+
+Follow-up code must cover both SRV disc and ship star-stalk PSs in flat
+projection; turret signature C uses only the SRV pair and needs a simultaneous
+VS/PS interface update. Keep these outside the one-to-one pure CB/patch map in
+`shader_archive_pending.txt` and validate in a separate code PR and patch
+flight. See the companion inventory for the detailed role table.
 
 |hash_337337|stage|bytes|source|status|b1_edits|hash_334925|edup_status|live|
 |---|---|---:|---|---|---:|---|---|---|
@@ -588,7 +619,7 @@ build-`334925` hash, ED-UP status, and external live-sighting corroboration.
 |1094AB0AEDDDC405|PS|12056|Effects2_Win64_SM50.arc|b1_shifted|5|804AD007891208EA|stock_only|-|
 |1097A7C9C9A150E1|PS|6360|EliteDangerous64.exe|no_b1_shift|0|1097A7C9C9A150E1|stock_only|-|
 |109DFC563643E812|PS|9484|EliteDangerous64.exe|no_b1_shift|0|109DFC563643E812|stock_only|-|
-|109EC520C264F17A|PS|1800|Effects2_Win64_SM50.arc|no_b1_shift|0|109EC520C264F17A|stock_only|-|
+|109EC520C264F17A|PS|1800|Effects2_Win64_SM50.arc|no_b1_shift|0|109EC520C264F17A|live_role_pending|f6_live|
 |109FB825EEAD44EC|PS|11236|EliteDangerous64.exe|no_b1_shift|0|109FB825EEAD44EC|stock_only|-|
 |10A3D6EB20317934|PS|1600|EliteDangerous64.exe|no_b1_shift|0|10A3D6EB20317934|stock_only|-|
 |10BACF59F506B964|PS|11448|EliteDangerous64.exe|no_b1_shift|0|10BACF59F506B964|stock_only|-|
@@ -1440,7 +1471,7 @@ build-`334925` hash, ED-UP status, and external live-sighting corroboration.
 |2A4AFBDD3544C279|PS|9020|EliteDangerous64.exe|no_b1_shift|0|2A4AFBDD3544C279|stock_only|-|
 |2A530AE45F495681|PS|10488|EliteDangerous64.exe|no_b1_shift|0|2A530AE45F495681|stock_only|-|
 |2A63D011C4A9739B|PS|7868|EliteDangerous64.exe|no_b1_shift|0|2A63D011C4A9739B|stock_only|-|
-|2A6B42C61152A2B2|VS|672|Effects2_Win64_SM50.arc|interface_rewrite|0|DF3503CD07F9B10C|pending_rewrite|-|
+|2A6B42C61152A2B2|VS|672|Effects2_Win64_SM50.arc|interface_rewrite|0|DF3503CD07F9B10C|pending_rewrite|f6_live|
 |2A6C8DD1BF7FF861|PS|5144|EliteDangerous64.exe|no_b1_shift|0|2A6C8DD1BF7FF861|stock_only|-|
 |2A72AD09BAA3D5DE|PS|5840|Effects2_Win64_SM50.arc|b1_shifted|8|796E279CFB4E0323|stock_only|-|
 |2A78FA03A01A5D7A|PS|8184|EliteDangerous64.exe|no_b1_shift|0|2A78FA03A01A5D7A|stock_only|-|
@@ -2359,7 +2390,7 @@ build-`334925` hash, ED-UP status, and external live-sighting corroboration.
 |474934CE4E5A010E|PS|8424|EliteDangerous64.exe|no_b1_shift|0|474934CE4E5A010E|stock_only|-|
 |4757660E153ACDE9|PS|91776|Effects2_Win64_SM50.arc|b1_shifted|92|1AE6AB9A94C0456E|mapped_pr396|-|
 |475F972FCC163898|PS|3612|EliteDangerous64.exe|no_b1_shift|0|475F972FCC163898|stock_only|-|
-|476BFE0758D13373|PS|2836|Effects2_Win64_SM50.arc|no_b1_shift|0|476BFE0758D13373|stock_only|-|
+|476BFE0758D13373|PS|2836|Effects2_Win64_SM50.arc|no_b1_shift|0|476BFE0758D13373|live_role_pending|f6_live|
 |476E6BBAB7E553CC|VS|8756|Effects_Win64_SM50.arc|b1_shifted|8|BB793B168147EC35|stock_only|-|
 |4770BD51C7D596DE|PS|2304|EliteDangerous64.exe|no_b1_shift|0|4770BD51C7D596DE|stock_only|-|
 |47729B4F5039CFAD|PS|7104|EliteDangerous64.exe|no_b1_shift|0|47729B4F5039CFAD|stock_only|-|
@@ -4306,7 +4337,7 @@ build-`334925` hash, ED-UP status, and external live-sighting corroboration.
 |855889A63AC8D55B|PS|4488|EliteDangerous64.exe|no_b1_shift|0|855889A63AC8D55B|stock_only|-|
 |855B611FD799C5E9|VS|8672|Effects2_Win64_SM50.arc|b1_shifted|10|5B4445EF1B851AD6|stock_only|-|
 |855C469156AB997F|PS|488|Effects_Win64_SM50.arc|no_b1_shift|0|855C469156AB997F|unchanged_dev|-|
-|855D6B4132A573C7|VS|1760|Effects2_Win64_SM50.arc|no_b1_shift|0|855D6B4132A573C7|stock_only|-|
+|855D6B4132A573C7|VS|1760|Effects2_Win64_SM50.arc|no_b1_shift|0|855D6B4132A573C7|live_role_pending|f6_live|
 |855DA009A8F97904|CS|69284|EliteDangerous64.exe|no_b1_shift|0|855DA009A8F97904|stock_only|-|
 |855ECE1CE7DD6C22|CS|67404|EliteDangerous64.exe|no_b1_shift|0|855ECE1CE7DD6C22|stock_only|-|
 |858F0E0687939676|PS|7144|EliteDangerous64.exe|no_b1_shift|0|858F0E0687939676|stock_only|-|
@@ -5415,7 +5446,7 @@ build-`334925` hash, ED-UP status, and external live-sighting corroboration.
 |A7C5E9B0D8849C9E|VS|14532|Effects2_Win64_SM50.arc|b1_shifted|11|5FCC36BB6C6AB56F|stock_only|-|
 |A7D02B79F66E491F|PS|1912|EliteDangerous64.exe|no_b1_shift|0|A7D02B79F66E491F|stock_only|-|
 |A7D0AF2D966BC273|PS|5128|EliteDangerous64.exe|no_b1_shift|0|A7D0AF2D966BC273|stock_only|-|
-|A7D3B388586A8A90|PS|1448|Effects2_Win64_SM50.arc|no_b1_shift|0|A7D3B388586A8A90|stock_only|-|
+|A7D3B388586A8A90|PS|1448|Effects2_Win64_SM50.arc|no_b1_shift|0|A7D3B388586A8A90|live_companion|f6_live|
 |A7E0F8C8E14E4EC2|PS|6448|Effects2_Win64_SM50.arc|b1_shifted|4|CCC1382510835EE0|stock_only|-|
 |A7E8ACF936DFC336|PS|1860|EliteDangerous64.exe|no_b1_shift|0|A7E8ACF936DFC336|stock_only|-|
 |A7EBA8A6452953A5|PS|8836|Effects2_Win64_SM50.arc|b1_shifted|4|1FA2B6A8BA0F0973|stock_only|-|
