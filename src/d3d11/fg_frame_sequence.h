@@ -32,6 +32,7 @@ public:
     }
 
     FgFrameEnable Evaluate(bool allowed) {
+        evaluated_ = true;
         const bool inputs = InputsTagged();
         taggedRun_ = inputs ? taggedRun_ + 1 : 0;
         const bool enabled = allowed && inputs && (enabled_ == 1 || taggedRun_ >= 2);
@@ -42,6 +43,13 @@ public:
 
     void InvalidateEnable() { enabled_ = -1; }
     void Advance() {
+        // DropFrame advances without a Present. Its inputs, even if tagged,
+        // cannot extend the presenter's consecutive-frame history.
+        if (!evaluated_) {
+            taggedRun_ = 0;
+            enabled_ = -1;
+        }
+        evaluated_ = false;
         if (!++frameId_) frameId_ = 1;
     }
 
@@ -49,6 +57,7 @@ private:
     uint32_t frameId_ = 1, pendingId_ = 0, taggedId_ = 0, failedId_ = 0;
     unsigned taggedRun_ = 0;
     int enabled_ = -1;
+    bool evaluated_ = false;
 };
 
 }  // namespace edvr
