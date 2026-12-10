@@ -4,24 +4,27 @@
 
 - **State (2026-12-10): complete static & historical-source audit for the
   build-337337 shader hash remap (#387), staged conflict-free alongside PR #396
-  (`97b0274b`, all CI checks green).**
+  (`1fc26d2f`, all CI checks green) and PR #357 (`0e263f04`, all CI checks
+  green).**
 - **Already mapped (`243` pairs: `230` on `development` + `13` in PR #396
-  `97b0274b`) — 100% (`243/243`) proven:**
+  `1fc26d2f`) — 100% (`243/243`) proven:**
   - `233` match stock build-337337 archives via `cb1` shift (`0` ambiguity).
-  - `1` (`CB53257EFE8B1696 -> 1DDFB30B70E72A50`, fixed in PR #396 `97b0274b`)
+  - `1` (`CB53257EFE8B1696 -> 1DDFB30B70E72A50`, fixed in PR #396 `1fc26d2f`)
     matches `Effects2_Win64_SM50.arc` via `cb1 + cb2` shift (`2` `cb1` + `6`
     `cb2` edits).
   - `7` are ED-UP generated (`5` `engineVelocityPatchPs` + `2` on-foot body
     hashes `8CE395239A9E204B` and `8DC55B20CD9769FA` reproduced via
     `engineVelocityPatchVsSkin` and `engineVelocityPatchPs`).
   - `2` are EDHM `t120` overrides (`19F93A94D2792964`, `4627DE2364DDE981`).
-- **Resolved from PR #396 (`97b0274b`)'s `84` open hashes (`70` classified/resolved
+- **Resolved from PR #396 (`1fc26d2f`)'s `84` open hashes (`70` classified/resolved
   plus `44DDCDEBAEA137D8` in `srv_turret_math.h`):**
   - **46 pure CB/patch shifted pairs** in
     `.agents/build-337337/shader_archive_pending.txt` (`35` stock `cb1` +
     `10` stock radar `cb2` + `1` ED-UP `engineVelocityPatchPs`; **note
     `24214E7C45496BE0 -> 1EEA0A40E001BB7A` also shifts `ForwardColumns` row
-    `8 -> 7` in `flat_projection_recipes.h:155`**).
+    `8 -> 7` in `flat_projection_recipes.h:155`**, and PR #357 `0e263f04`
+    already adopts `6B8C26FAC5558C6C -> 04E1EB5F97868490` in
+    `engine_velocity_families.h` and `flat_projection_recipes.h:172`).
   - **1 proven stock interface rewrite** (held out of blind text-swap because
     its VS/PS contract changed): `DF3503CD07F9B10C -> 2A6B42C61152A2B2`
     (`ForwardColumns, 6` unchanged; adds `__USER_RADAR_LOCALKEY_COLOUR` output
@@ -80,7 +83,7 @@ ED-UP HLSL, and multi-version EDHM packages:
    radar local-key marker VS). Reversing the exact `cb2` layout delta resolves
    **11** stock radar shaders bit-for-bit (`10` newly pending + `1` `cb1+cb2`
    correction `CB53257EFE8B1696 -> 1DDFB30B70E72A50` now landed in PR #396
-   `97b0274b`). All 7 resolved radar PSs simultaneously match both their 64-bit
+   `1fc26d2f`). All 7 resolved radar PSs simultaneously match both their 64-bit
    ED-UP FNV-1a-64 hash and their 64-bit 3Dmigoto FNV-1(0) hook hash.
 3. **Radar disc VS interface-rewrite proof:** reversing the added
    `__USER_RADAR_LOCALKEY_COLOUR` output (`o0.xyz`), renumbering `o1 -> o0` and
@@ -148,7 +151,7 @@ all 46 pairs to `kTraceHashTo337337` and run `flat_temporal_test --trace-remap`.
 | `66B08F89E4926C01` | `D815573FC36B1A8B` | 88 | `Effects_Win64_SM50.arc` | `concourse_cull_core.h` (+1 tools) |
 | `66F17D60A9A835AD` | `D228425FB6DD4EF3` | 3 | `Effects2_Win64_SM50.arc` | `flat_star_glow_math.h` |
 | `6855D1919FC5E0C0` | `3E93C4A69DE22A8D` | 88 | `Effects2_Win64_SM50.arc` | `flat_projection_recipes.h` (+1 tools) |
-| `6B8C26FAC5558C6C` | `04E1EB5F97868490` | 165 | `Effects2_Win64_SM50.arc` | `flat_projection_recipes.h` (+1 tools) |
+| `6B8C26FAC5558C6C` | `04E1EB5F97868490` | 165 | `Effects2_Win64_SM50.arc` | `flat_projection_recipes.h` (PR #357 `0e263f04` adds `04E1` beside `6B8C`; collapse on apply) (+1 tools) |
 | `7F770D61DEA7CD30` | `54C6487721F96748` | 53 | `Effects2_Win64_SM50.arc` | `cockpit_glass_core.h`, `cockpit_glass_probe_core.h`, `cockpit_glass_shader.h` (+1 tools) |
 | `818212B5F404C002` | `56DFF5FD25277EA9` | 4 | `Effects2_Win64_SM50.arc` | `flat_projection_recipes.h` (+3 tools) |
 | `925ACEDA0153AA5B` | `F021E50C34D03EA8` | 2 | `Effects_Win64_SM50.arc` | `holo_material.h`, `ui_layer_math.h` (+5 tools) |
@@ -253,9 +256,9 @@ separately:
 | `1FBA99C4911D7ACF` | `src/d3d11/flare_vs.h` (`kFlareWorldVS`) | `9db31a9c` (2026-08-29) | 4,800 | `6041FD2D3D0164E1` → `06DFDD62A0DF8791` *(not a remap target)* |
 | `DB113566B6A59C5B` | `src/d3d11/particle_vs.h` (guarded `kParticleWorldVS`) | `6ef98a48` (2026-08-23) | 7,300 | `EB787F983BC1F5A3` → `4F5EDD992B016C8D` *(not a remap target)* |
 
-## Cross-check of already-mapped hashes (`development` + PR #396 `97b0274b`)
+## Cross-check of already-mapped hashes (`development` + PR #396 `1fc26d2f`)
 
-All 243 pairs across `development` (230) and PR #396 `97b0274b` (13) are **100%
+All 243 pairs across `development` (230) and PR #396 `1fc26d2f` (13) are **100%
 proven**:
 
 - **233 / 243** are present in stock build-337337 archives and reverse-map via
@@ -274,7 +277,7 @@ proven**:
 | `C21E17F391CC04AF` | `321C0CDC195E77CF` | `dump` | ED-UP `engineVelocityPatchPs` on stock PS `4351BB298DD54DB0` |
 | `C4835018A5128866` | `C2CF2B4AFEF9C352` | `dump` | ED-UP `engineVelocityPatchPs` on stock PS `BE4D858CA791CEC9` |
 | `CAD1F585EDDC5641` | `19F93A94D2792964` | `fixture` | EDHM `t120` strip override (`ShaderFixes` match, 4 `b1` edits) |
-| `CB53257EFE8B1696` | `1DDFB30B70E72A50` | `arc337337` | `Effects2_Win64_SM50.arc` `cb1+cb2` shift (2 `cb1` + 6 `cb2` edits; fixed in PR #396 `97b0274b`) |
+| `CB53257EFE8B1696` | `1DDFB30B70E72A50` | `arc337337` | `Effects2_Win64_SM50.arc` `cb1+cb2` shift (2 `cb1` + 6 `cb2` edits; fixed in PR #396 `1fc26d2f`) |
 
 ## SRV turret literals (`src/d3d11/srv_turret_math.h`, 23 distinct hashes)
 
@@ -283,10 +286,10 @@ proven**:
 only the rewritten radar disc PS (`8C08EB252B0F6095`) awaits a live flight
 capture:
 
-| Literal (`development` / PR #396 `97b0274b`) | Build-337337 hash | Reverse 334925 | Edits | Status |
+| Literal (`development` / PR #396 `1fc26d2f`) | Build-337337 hash | Reverse 334925 | Edits | Status |
 |---|---|---|---:|---|
 | `0465548F9DE478A3` | `0465548F9DE478A3` | `2CECEC3065EF0D4A` | 2 `b1` | already remapped & verified |
-| `1DDFB30B70E72A50` | `1DDFB30B70E72A50` | `CB53257EFE8B1696` | 2 `b1` + 6 `b2` | remapped & verified in PR #396 `97b0274b` |
+| `1DDFB30B70E72A50` | `1DDFB30B70E72A50` | `CB53257EFE8B1696` | 2 `b1` + 6 `b2` | remapped & verified in PR #396 `1fc26d2f` |
 | `1989E6D3B405FDE0` | `85CA0AD783DA26B9` | — | 2 `b1` | newly resolved (pending) |
 | `1E1C49DC51C0E509` | `17CAE5374E4920D6` | — | 6 `b2` | newly resolved (pending, `cb2`) |
 | `3B3433E4FEBBC37B` | `1DDF92CA04191F82` | — | 5 `b2` | newly resolved (pending, `cb2`) |
@@ -309,7 +312,7 @@ capture:
 | `F8B8F9BD03EE64A5` | `F8B8F9BD03EE64A5` | `A888D51024D9798E` | 2 `b1` | already remapped & verified |
 | `F98A4172A82672DD` | `F98A4172A82672DD` | `EA02FAC2BD6C643C` | 2 `b1` | already remapped & verified |
 
-## Remaining open hashes from PR #396 (`97b0274b`)'s 84 (14 total)
+## Remaining open hashes from PR #396 (`1fc26d2f`)'s 84 (14 total)
 
 Once the 70 resolved/classified entries above (`45` pure CB/patch shifted +
 `1` proven interface rewrite + `22` confirmed unchanged + `2` ED-UP self-hashes)
@@ -355,13 +358,16 @@ unchanged on 337337 are listed in the unchanged table above.)
 
 ## Applying the pending hashes in a follow-up code PR
 
-After PR #396 (`97b0274b`) merges into `development`:
+After PR #396 (`1fc26d2f`) merges into `development`:
 
 1. Apply `.agents/build-337337/shader_archive_pending.txt` (46 pure CB/patch
    pairs) across `src/` and `tools/` (note `.agents/build-337337/shader_apply_map.py`
    holds `srv_turret*` and `native_on_foot*` by default, so update
    `srv_turret_math.h`, `srv_turret_hud_shader.h`, `native_on_foot_f115.h`,
-   and `tools/srv_turret_hud_test/` explicitly for the turret/HUD hashes).
+   and `tools/srv_turret_hud_test/` explicitly for the turret/HUD hashes). If
+   PR #357 (`0e263f04`) has merged, collapse `flat_projection_recipes.h:172`
+   from `ps == 0x6B8C26FAC5558C6Cull || ps == 0x04E1EB5F97868490ull` to
+   `ps == 0x04E1EB5F97868490ull` instead of duplicating `04E1`.
 2. Update `flat_projection_recipes.h:155` and
    `tools/flat_temporal_test/flat_projection_recipe_tests.h:106` so
    `1EEA0A40E001BB7A` (remapped from `24214E7C45496BE0`) patches

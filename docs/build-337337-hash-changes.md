@@ -15,9 +15,12 @@
     reproduced bit-for-bit via two independent reconstructions; held out of
     blind text-swap so `srv_turret_hud_shader.h` signature C and the live
     build-337337 radar disc PS companion update together.
-  - **13 in PR #396 (`97b0274b`, all CI checks green):** pending CODEOWNER
+  - **13 in PR #396 (`1fc26d2f`, all CI checks green):** pending CODEOWNER
     merge into `development` (`12` verified via `cb1` + `CB53257EFE8B1696 ->
-    1DDFB30B70E72A50` verified via `cb1 + cb2`).
+    1DDFB30B70E72A50` verified via `cb1 + cb2`). PR #357 (`0e263f04`, stacked
+    on `1fc26d2f`, all CI checks green) also adopts `6B8C26FAC5558C6C ->
+    04E1EB5F97868490` in `engine_velocity_families.h` /
+    `flat_projection_recipes.h:172`.
   - **230 already applied on `development`:** in
     `.agents/build-337337/shader_map.txt` (`221` verified in stock archives,
     `7` ED-UP patcher reproductions including `8CE395239A9E204B` and
@@ -64,7 +67,7 @@ verified `337337` replacement (`0` ambiguity across all 46: `35` stock `cb1` +
 | `66B08F89E4926C01` | `D815573FC36B1A8B` | 88 | `Effects2_Win64_SM50.arc` | `concourse_cull_core.h` (+1 tools) |
 | `66F17D60A9A835AD` | `D228425FB6DD4EF3` | 3 | `Effects2_Win64_SM50.arc` | `flat_star_glow_math.h` |
 | `6855D1919FC5E0C0` | `3E93C4A69DE22A8D` | 88 | `Effects2_Win64_SM50.arc` | `flat_projection_recipes.h` (+1 tools) |
-| `6B8C26FAC5558C6C` | `04E1EB5F97868490` | 165 | `Effects2_Win64_SM50.arc` | `flat_projection_recipes.h` (+1 tools) |
+| `6B8C26FAC5558C6C` | `04E1EB5F97868490` | 165 | `Effects2_Win64_SM50.arc` | `flat_projection_recipes.h` (PR #357 `0e263f04` adds `04E1` beside `6B8C`; collapse on apply) (+1 tools) |
 | `7F770D61DEA7CD30` | `54C6487721F96748` | 53 | `Effects2_Win64_SM50.arc` | `cockpit_glass_core.h`, `cockpit_glass_probe_core.h`, `cockpit_glass_shader.h` (+1 tools) |
 | `818212B5F404C002` | `56DFF5FD25277EA9` | 4 | `Effects2_Win64_SM50.arc` | `flat_projection_recipes.h` (+3 tools) |
 | `925ACEDA0153AA5B` | `F021E50C34D03EA8` | 2 | `Effects_Win64_SM50.arc` | `holo_material.h`, `ui_layer_math.h` (+5 tools) |
@@ -104,7 +107,7 @@ verified `337337` replacement (`0` ambiguity across all 46: `35` stock `cb1` +
 |---|---|---|---|---|
 | `DF3503CD07F9B10C` | `2A6B42C61152A2B2` | Interface rewrite (`+RADAR_LOCALKEY_COLOUR`, `v1.x->v1.w`; `ForwardColumns 6` unchanged) | `Effects2_Win64_SM50.arc` | `flat_projection_recipes.h`, `holo_families.h`, `srv_turret_hud_shader.h`, `srv_turret_math.h` (+10 tools) |
 
-## PR #396 changes (13 pairs, head `97b0274b`)
+## PR #396 changes (13 pairs, head `1fc26d2f`)
 
 | Before (334925) | After (337337) | `b1` edits | Origin | 337337 archive check |
 |---|---|---:|---|---|
@@ -118,7 +121,7 @@ verified `337337` replacement (`0` ambiguity across all 46: `35` stock `cb1` +
 | `7AA0441EE0E88667` | `98B178C1002F5CBC` | 165 | `dump334925` | Verified (`Effects2_Win64_SM50.arc`) |
 | `98337732C955AD01` | `95FB5584E10F396B` | 87 | `dump334925` | Verified (`Effects2_Win64_SM50.arc`) |
 | `988711D4745DC5C7` | `36534E1FE44A2373` | 92 | `dump334925` | Verified (`Effects2_Win64_SM50.arc`) |
-| `CB53257EFE8B1696` | `1DDFB30B70E72A50` | 2 `b1` + 6 `b2` | `arc337337` | Verified (`Effects2_Win64_SM50.arc`, fixed in `97b0274b`) |
+| `CB53257EFE8B1696` | `1DDFB30B70E72A50` | 2 `b1` + 6 `b2` | `arc337337` | Verified (`Effects2_Win64_SM50.arc`, fixed in `1fc26d2f`) |
 | `EEAAC839A9F09448` | `8E88218C7D01FB3A` | 13 | `dump334925` | Verified (`Effects_Win64_SM50.arc`) |
 | `F786D34B5E118D5E` | `74FE3DE912E6354D` | 24 | `dump334925` | Verified (`Effects_Win64_SM50.arc`) |
 
