@@ -38,7 +38,7 @@ void vrSsaaHoldReport();
 void vrSsaaHoldShutdown();
 
 // The setter's value: VR hold, flat preset, or the game's requested value.
-float vrSsaaHoldSetterValue(float requested);
+float vrSsaaHoldSetterValue(uintptr_t ctx, float requested);
 
 // Whether the field is held at 1.0 right now (the panel factor reads 1.0 then). Lock-free.
 bool vrSsaaHoldActive();

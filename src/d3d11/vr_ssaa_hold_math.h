@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string_view>
@@ -44,9 +45,18 @@ inline FlatRenderScale parseFlatRenderScale(std::string_view text) {
     return FlatRenderScale::Game;
 }
 
-inline float flatRenderScaleValue(FlatRenderScale scale, bool temporalEnabled, float requested) {
+// The copy bypasses Cobra's setter, so it must respect the same live bounds.
+// Keep the game's value if an exact preset cannot be applied; do not silently
+// substitute a different ratio or trust an unreadable/non-finite range.
+inline bool flatRenderScaleWithinBounds(float ratio, float minimum, float maximum) {
+    return std::isfinite(minimum) && std::isfinite(maximum) && minimum >= 0.0f && maximum >= minimum &&
+           ratio > 0.0f && ratio >= minimum && ratio <= maximum;
+}
+
+inline float flatRenderScaleValue(FlatRenderScale scale, bool temporalEnabled, float requested,
+                                  float minimum = 0.0f, float maximum = 1.0f) {
     const float ratio = flatRenderScaleRatio(scale);
-    return temporalEnabled && ratio > 0.0f ? ratio : requested;
+    return temporalEnabled && flatRenderScaleWithinBounds(ratio, minimum, maximum) ? ratio : requested;
 }
 
 // The block's 3D mode leads the profile switch. During a 3D-off apply

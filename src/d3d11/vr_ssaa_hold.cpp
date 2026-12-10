@@ -5,6 +5,7 @@
 #include "vr_ssaa_hold_math.h"
 #include "device_hook.h"  // flatSwitchAvailable: the flat profile needs the resize hook
 #include "ui_panel_scale.h"  // uiPanelScaleEarlyHooks: the setter and getter hooks, installed at DLL load
+#include "ui_sizing_math.h"  // the setter receiver and the live Supersampling bounds
 
 #include "../common/config.h"
 #include "../common/elite_graphics_folder.h"       // the Options\Graphics folder under %LOCALAPPDATA%
@@ -212,6 +213,14 @@ float configuredFlatScale(ssaahold::FlatScaleCopyRoute route) {
                                          temporalModeEnabled(settings.temporalMode), 0.0f);
 }
 
+bool flatScaleFitsContext(uintptr_t ctx, float scale, float* minimum = nullptr, float* maximum = nullptr) {
+    float lo = 0.0f, hi = 0.0f;
+    const bool read = ctx && readFloatGuarded(ctx + kUiSsOffMin, &lo) && readFloatGuarded(ctx + kUiSsOffMax, &hi);
+    if (minimum) *minimum = lo;
+    if (maximum) *maximum = hi;
+    return read && ssaahold::flatRenderScaleWithinBounds(scale, lo, hi);
+}
+
 bool loaderHoldThunk(void* a, void* b, void* c) {
     WrapperFn orig = g_wrapperOrig.load(std::memory_order_acquire);
     const bool r = orig ? orig(a, b, c) : true;
@@ -401,14 +410,14 @@ void vrSsaaHoldShutdown() {
 
 // The setter remembers the game's value for the VR release. The last known
 // 3D-off copy allows the flat setting; the next sizing pass reads its own copy's mode.
-float vrSsaaHoldSetterValue(float requested) {
+float vrSsaaHoldSetterValue(uintptr_t ctx, float requested) {
     g_gameBits.store(bitsOf(requested), std::memory_order_release);
     if (g_slotState.load(std::memory_order_acquire) != 1) return requested;
     if (!g_holdAllowed.load(std::memory_order_acquire) || !g_vrLive.load(std::memory_order_acquire)) {
         if (runtimeFlatProfile() && runtimeScopeIncludesFlat() && flatSwitchAvailable() &&
             g_lastBlockMode.load(std::memory_order_acquire) == 0) {
             const float scale = configuredFlatScale(ssaahold::FlatScaleCopyRoute::ActiveFlat);
-            if (scale > 0.0f) return scale;
+            if (scale > 0.0f && flatScaleFitsContext(ctx, scale)) return scale;
         }
         return requested;
     }
@@ -590,6 +599,8 @@ void vrSsaaHoldAfterCopy(uintptr_t ctx) {
     const bool allowed = holds;  // the instrument line's "hold allowed" is the decision
     int wrote = 0;  // 0 not written, 1 written 1.0, -1 write failed
     float flatResult = 0.0f;
+    float flatMinimum = 0.0f, flatMaximum = 0.0f;
+    bool flatBoundsFit = true;
     if (holds) {
         if (writeFloatGuarded(ctx + kCtxSsOff, ssaahold::kHeldValue)) {
             wrote = 1;
@@ -604,7 +615,8 @@ void vrSsaaHoldAfterCopy(uintptr_t ctx) {
                                                         modeKnown, blockMode);
         const float scale = haveCopied ? configuredFlatScale(route) : 0.0f;
         if (scale > 0.0f) {
-            const bool applied = copied == scale || writeFloatGuarded(ctx + kCtxSsOff, scale);
+            flatBoundsFit = flatScaleFitsContext(ctx, scale, &flatMinimum, &flatMaximum);
+            const bool applied = flatBoundsFit && (copied == scale || writeFloatGuarded(ctx + kCtxSsOff, scale));
             flatResult = applied ? scale : -scale;
             // The 3D-off copy can size flat before the profile switch. Its
             // release must not overwrite the flat input with the prior VR value.
@@ -616,6 +628,11 @@ void vrSsaaHoldAfterCopy(uintptr_t ctx) {
         if (flatResult > 0.0f)
             Log::get().note("flat render scale: settings copy applied %.6f (game requested %.4f)",
                             static_cast<double>(flatResult), static_cast<double>(copied));
+        else if (flatResult < 0.0f && !flatBoundsFit)
+            Log::get().note("flat render scale: preset %.6f refused by unreadable or unsupported runtime bounds %.6g..%.6g; "
+                            "the copied game value %.4f remains",
+                            static_cast<double>(-flatResult), static_cast<double>(flatMinimum),
+                            static_cast<double>(flatMaximum), static_cast<double>(copied));
         else if (flatResult < 0.0f)
             Log::get().note("flat render scale: settings copy could not apply %.6f. The copied game value remains",
                             static_cast<double>(-flatResult));

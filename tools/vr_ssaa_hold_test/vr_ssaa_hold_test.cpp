@@ -220,6 +220,19 @@ void flatScaleCases() {
     check(same(flatRenderScaleValue(FlatRenderScale::Game, true, newGameValue), newGameValue),
           "reloading as Game returns the most recent game value");
 
+    check(same(flatRenderScaleValue(FlatRenderScale::Performance, true, 0.75f, 0.5f, 0.5f), 0.5f),
+          "a preset exactly on both runtime bounds is accepted");
+    check(same(flatRenderScaleValue(FlatRenderScale::Balanced, true, 0.75f, 1.1920929e-7f, 3.402823466e+38f), 0.58f),
+          "Cobra's default finite float bounds preserve the chosen ratio");
+    check(same(flatRenderScaleValue(FlatRenderScale::UltraPerformance, true, 0.75f, 0.5f, 2.0f), 0.75f),
+          "a preset below Cobra's current minimum keeps the game's value");
+    check(same(flatRenderScaleValue(FlatRenderScale::Native, true, 0.75f, 0.25f, 0.9f), 0.75f),
+          "a preset above Cobra's current maximum keeps the game's value");
+    check(same(flatRenderScaleValue(FlatRenderScale::Quality, true, 0.75f, 1.0f, 0.5f), 0.75f) &&
+          same(flatRenderScaleValue(FlatRenderScale::Quality, true, 0.75f, NAN, 2.0f), 0.75f) &&
+          same(flatRenderScaleValue(FlatRenderScale::Quality, true, 0.75f, 0.0f, INFINITY), 0.75f),
+          "invalid runtime bounds cannot activate a flat preset");
+
     check(flatScaleCopyRoute(true, true, true, 0) == FlatScaleCopyRoute::ActiveFlat,
           "an active flat sizing pass uses its current flat settings");
     check(flatScaleCopyRoute(false, true, true, 0) == FlatScaleCopyRoute::IncomingFlat,
