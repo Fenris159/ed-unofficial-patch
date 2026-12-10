@@ -30,6 +30,9 @@
   PR (including `kTraceHashTo337337` and `--trace-remap` on all 17 flat
   traces), and capture EDHM-free build-337337 bytecode for the 23 unfound
   hashes.
+- **Full before/after lookup:** see `docs/build-337337-hash-changes.md` for all
+  `279` known `334925 -> 337337` hash shifts (`36` pending + `13` PR #396 +
+  `230` on `development`) alongside the `15` newly confirmed-unchanged hashes.
 
 ---
 
