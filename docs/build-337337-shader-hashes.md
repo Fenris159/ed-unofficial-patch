@@ -2,126 +2,129 @@
 
 ## Status
 
-- **State (2026-12-10): updated reference ledger for the build-337337 shader
-  hash remap (#387), staged without editing `src/` or conflicting with PR
-  #396.**
-- **Already mapped (`243` pairs: `230` on `development` + `13` in PR #396) —
-  100% (`243/243`) accounted for, with one blocking fix caught in PR #396:**
+- **State (2026-12-10): complete static & historical-source audit for the
+  build-337337 shader hash remap (#387), staged conflict-free alongside PR #396
+  (`97b0274b`, all CI checks green).**
+- **Already mapped (`243` pairs: `230` on `development` + `13` in PR #396
+  `97b0274b`) — 100% (`243/243`) proven:**
   - `233` match stock build-337337 archives via `cb1` shift (`0` ambiguity).
-  - `1` (`CB53257EFE8B1696`, SRV Turret D PS) shifted in **both `cb1` and
-    `cb2`**: PR #396 maps it to `141A5F60EE329B01` (the `cb1`-only
-    intermediate), whereas build 337337 ships **`1DDFB30B70E72A50`**.
+  - `1` (`CB53257EFE8B1696 -> 1DDFB30B70E72A50`, fixed in PR #396 `97b0274b`)
+    matches `Effects2_Win64_SM50.arc` via `cb1 + cb2` shift (`2` `cb1` + `6`
+    `cb2` edits).
   - `7` are ED-UP generated (`5` `engineVelocityPatchPs` + `2` on-foot body
     hashes `8CE395239A9E204B` and `8DC55B20CD9769FA` reproduced via
     `engineVelocityPatchVsSkin` and `engineVelocityPatchPs`).
   - `2` are EDHM `t120` overrides (`19F93A94D2792964`, `4627DE2364DDE981`).
-- **PR #396 unchanged-list catch:** `5` of PR #396's `7` newly cleared
-  "unchanged" hashes exist verbatim in build-337337 stock, but `2`
-  (`DF3503CD07F9B10C` and `F8D8A92E96419901`) are absent from build-337337
-  stock archives (radar `cb2`/interface rework) and should remain unconfirmed
-  unless captured live on 337337.
-- **Newly resolved and staged for follow-up application (`65` of PR #396's
-  `82` open hashes, plus `44DDCDEBAEA137D8` in `srv_turret_math.h`):**
-  - **46 shifted pairs** in `.agents/build-337337/shader_archive_pending.txt`
-    (`35` stock `cb1` + `10` stock radar `cb2` + `1` ED-UP
-    `engineVelocityPatchPs`; **note `24214E7C45496BE0 -> 1EEA0A40E001BB7A`
-    also shifts its `ForwardColumns` row from `8` to `7` in
-    `flat_projection_recipes.h:155`**).
-  - **20 confirmed-unchanged hashes** in
-    `.agents/build-337337/shader_archive_unchanged.txt` (`15` stock + `5`
+- **Resolved from PR #396 (`97b0274b`)'s `84` open hashes (`70` classified/resolved
+  plus `44DDCDEBAEA137D8` in `srv_turret_math.h`):**
+  - **46 pure CB/patch shifted pairs** in
+    `.agents/build-337337/shader_archive_pending.txt` (`35` stock `cb1` +
+    `10` stock radar `cb2` + `1` ED-UP `engineVelocityPatchPs`; **note
+    `24214E7C45496BE0 -> 1EEA0A40E001BB7A` also shifts `ForwardColumns` row
+    `8 -> 7` in `flat_projection_recipes.h:155`**).
+  - **1 proven stock interface rewrite** (held out of blind text-swap because
+    its VS/PS contract changed): `DF3503CD07F9B10C -> 2A6B42C61152A2B2`
+    (`ForwardColumns, 6` unchanged; adds `__USER_RADAR_LOCALKEY_COLOUR` output
+    and moves distance `v1.x -> v1.w`).
+  - **22 confirmed-unchanged hashes** in
+    `.agents/build-337337/shader_archive_unchanged.txt` (`15` stock + `7`
     EDHM overrides with `0` edits on both override and underlying stock).
-- **Remaining open from PR #396's `82` (`17` total across 4 files; `15` of
-  `19` non-zero files drop to `0`):**
-  - **13 non-stock EDHM overrides** awaiting EDHM's build-337337 update (`1`
-    `cb1`-shifted `A8A8C196617726EA -> 8D81E5613F993F0D`, `6` hooked to
-    `cb2`-shifted radar PSs, `2` hooked to the rewritten radar disc PS, `4`
-    historical/not in current `ShaderFixes`).
-  - **4 unfound hashes:** `8C08EB252B0F6095` (rewritten radar disc PS paired
-    with `DF3503CD07F9B10C`), `A8570CC2875ECC7C` (alternate target-sphere PS),
-    and `1FBA99C4911D7ACF` / `DB113566B6A59C5B` (both supplied-axis particle
-    billboard **VS** hashes, already absent since build `334473`).
+  - **2 dead August-2026 ED-UP self-hashes** (`particle_fix.cpp` drops to `0`):
+    `1FBA99C4911D7ACF` (`kFlareWorldVS`, commit `9db31a9c`) and
+    `DB113566B6A59C5B` (`kParticleWorldVS`, commit `6ef98a48`) — both are
+    ED-UP's own compiled replacements, not Frontier stock shaders.
+- **Remaining open from PR #396's `84` (`14` total across 3 files; `17` of
+  `20` non-zero files drop to `0`):**
+  - **12 non-stock EDHM overrides** awaiting EDHM's build-337337 release (`3`
+    `cb1`-shifted with exact predicted 337337 hashes: `A8A8C196 -> 8D81E561`,
+    `A8570CC2 -> 0AB01B90`, `16F88966 -> DDC84899`; `6` hooked to `cb2`-shifted
+    radar PSs; `2` hooked to the rewritten radar disc PS; `1` external
+    2026-10-15 EDHM hash `0D4329BDF65DE8F7` in `flat_ui_layer_math.h`).
+  - **Only 2 unresolved stock shaders** needing a live 337337 cockpit/SRV
+    radar capture: `8C08EB252B0F6095` (rewritten radar disc PS paired with
+    `DF3503CD -> 2A6B42C6`; structural shortlist `109EC520C264F17A` /
+    `476BFE0758D13373`) and `F8D8A92E96419901` (`kHoloIconCore` VS; structural
+    pair `855D6B4132A573C7` / `A7D3B388586A8A90`).
 - **Full before/after lookup:** see `docs/build-337337-hash-changes.md` for
-  all `289` known `334925 -> 337337` hash shifts (`46` pending + `13` PR #396
-  with the `CB53257EFE8B1696 -> 1DDFB30B70E72A50` fix + `230` on
-  `development`) and all `20` newly confirmed-unchanged hashes.
+  all `290` known `334925 -> 337337` hash shifts (`46` pending + `1` proven
+  interface rewrite + `13` PR #396 + `230` on `development`) and all `22`
+  newly confirmed-unchanged hashes.
 
 ---
 
 ## Method and static archive coverage
 
 Build `2026.12.08.337337` ships **8,155** unique stock DXBC blobs across its
-static shader containers:
+static shader containers (`856` VS, `6,606` PS, `693` CS):
 
 - `Win64/EffectsBinary/Effects_Win64_SM50.arc` (897 shader records)
 - `Win64/EffectsBinary/Effects2_Win64_SM50.arc` (1,824 shader records)
 - `PlanetShaders/S1.arc` (51 shader records) and `PlanetShaders/*.csa` (209 raw DXBC)
 - `EliteDangerous64.exe` embedded shader streams (5,314 records + 1 raw DXBC)
 
-Four independent verification passes completed coverage across the corpus:
+Six verification passes completed coverage across the corpus, historical
+ED-UP HLSL, and multi-version EDHM packages:
 
 1. **`cb1` reverse remap & cut-row sweep:** running all 8,155 stock blobs
    through `.agents/build-337337/shader_remap.cpp --reverse` produced `0`
    checksum/token errors and `0` ambiguity flags on every matched hash,
    reproducing 233 of 243 existing `shader_map.txt` pairs with `0`
-   disagreements. An exhaustive sweep across `cb0..cb4` row shifts (`K=0..336`,
-   deltas `-2..+2`, 459 dynamically indexed shaders, 13.76M hash evaluations)
-   confirmed the exact removed `cb1` row stays in `211..221` with no missed
-   `cb1` remap.
-2. **Radar `cb2` scalar/packing shift proof:** Frontier also changed the `cb2`
-   packing across radar shaders in `Effects2_Win64_SM50.arc` (adding a scalar
-   slot in radar PS `cb2` tails, repacking `cb2[2].xy -> cb2[1].zw` and
-   `cb2[2].w -> cb2[2].x` in radar contact VS/PS pairs, and shifting
-   `cb2[8..11] -> cb2[7..10]` in the radar local-key marker VS). Reversing the
-   exact `cb2` layout delta resolves **11** stock radar shaders bit-for-bit
-   (`10` newly pending + `1` correction to PR #396's `CB53257EFE8B1696`). All
-   7 resolved radar PSs simultaneously match both their 64-bit ED-UP FNV-1a-64
-   hash and their 64-bit 3Dmigoto FNV-1(0) hook hash (128-bit double proof).
-3. **ED-UP patcher reproductions:** running ED-UP's own shader patchers on
-   build-337337 stock bytecode reproduced all 8 generated hashes bit-for-bit:
-   the 5 `engineVelocityPatchPs` hashes already in `shader_map.txt`, the
-   pending `BCF75CEA37060EAE -> D04BB7D212805D01` (`598174B6C0A54038` +
-   `6879A569958A0AB7`), and both previously-absent on-foot body hashes
-   (`B959D660CFF69FDF` → `engineVelocityPatchVsSkin` → `8CE395239A9E204B`;
-   `634A942BBE49F2BD` + `B959D660CFF69FDF` → `engineVelocityPatchPs` with
-   `skinExport=true` → `8DC55B20CD9769FA`).
-4. **EDHM `ShaderFixes` audit and secondary asset scan:** assembling all 77
-   installed EDHM `ShaderFixes/*.txt` overrides (verified bit-for-bit against
-   both calibration pairs `0D617929FED842F0 -> 4627DE2364DDE981` and
-   `CAD1F585EDDC5641 -> 19F93A94D2792964`) proved **10** of the previously
-   unfound hashes are exact byte-for-byte EDHM overrides and confirmed **5**
-   EDHM hashes unchanged on build 337337. A full secondary scan of all 108,417
-   `Win64/00..0f` asset files (including 55,145 nested streams up to 1 GiB)
-   found `0` additional stock DXBC containers.
+   disagreements. Exhaustive sweeps across `cb0..cb4` row/scalar shifts
+   (including single-cut, double-cut, and dynamic-indexed shaders, with
+   `CUSTOMDATA` `0x35` and `DCL_OUTPUT_SIV` `0x67` parsed cleanly across all
+   8,155 containers) confirmed the removed `cb1` row stays in `211..221`.
+2. **Radar `cb2` scalar/packing shift proof:** Frontier repacked `cb2` across
+   radar shaders in `Effects2_Win64_SM50.arc` (adding a scalar slot in radar
+   PS `cb2` tails, repacking `cb2[2].xy -> cb2[1].zw` and `cb2[2].w -> cb2[2].x`
+   in radar contact VS/PS pairs, and shifting `cb2[8..11] -> cb2[7..10]` in the
+   radar local-key marker VS). Reversing the exact `cb2` layout delta resolves
+   **11** stock radar shaders bit-for-bit (`10` newly pending + `1` `cb1+cb2`
+   correction `CB53257EFE8B1696 -> 1DDFB30B70E72A50` now landed in PR #396
+   `97b0274b`). All 7 resolved radar PSs simultaneously match both their 64-bit
+   ED-UP FNV-1a-64 hash and their 64-bit 3Dmigoto FNV-1(0) hook hash.
+3. **Radar disc VS interface-rewrite proof:** reversing the added
+   `__USER_RADAR_LOCALKEY_COLOUR` output (`o0.xyz`), renumbering `o1 -> o0` and
+   `o2 -> o1`, and restoring distance input `v1.w -> v1.x` on 672-byte
+   build-337337 stock **`2A6B42C61152A2B2`** reproduces the 588-byte historical
+   **`DF3503CD07F9B10C`** byte-for-byte via two independent synthesis routes
+   (keeping `CB2[10]` and `ForwardColumns, 6` at `cb2[6..9]`).
+4. **ED-UP patcher and historical HLSL reproductions:**
+   - ED-UP's runtime shader patchers reproduced all 8 generated `engineVelocity`
+     hashes bit-for-bit on build-337337 stock bytecode: the 5
+     `engineVelocityPatchPs` hashes already in `shader_map.txt`, the pending
+     `BCF75CEA37060EAE -> D04BB7D212805D01`, and both previously-absent on-foot
+     body hashes (`B959D660CFF69FDF` → `engineVelocityPatchVsSkin` →
+     `8CE395239A9E204B`; `634A942BBE49F2BD` + `B959D660CFF69FDF` →
+     `engineVelocityPatchPs(skinExport=true)` → `8DC55B20CD9769FA`).
+   - Compiling ED-UP's own historical August-2026 particle HLSL with
+     `d3dcompiler_47.dll` (`main`, `vs_5_0`, flags `0/0`) reproduced **both**
+     previously unfound `particle_fix.cpp` VS hashes bit-for-bit:
+     `1FBA99C4911D7ACF` (`src/d3d11/flare_vs.h` `kFlareWorldVS` at commit
+     `9db31a9c`, 4,800 bytes) and `DB113566B6A59C5B` (`src/d3d11/particle_vs.h`
+     guarded `kParticleWorldVS` at commit `6ef98a48`, 7,300 bytes). Both declare
+     `cb3[2]` (`pCam` / `pUp` — ED-UP's own world-up feed; none of build
+     337337's 856 stock VSs declare or read `cb3`). Earlier `device_hook` dumps
+     captured ED-UP's own replacement outputs and mistook them for stock
+     variants.
+5. **Multi-version EDHM `ShaderFixes` audit:** assembling overrides across EDHM
+   v22.00, v22.02, v22.04, loose copies, and git history (calibrated bit-for-bit
+   against `0D617929FED842F0 -> 4627DE2364DDE981` and `CAD1F585EDDC5641 ->
+   19F93A94D2792964`) reproduced **18 of 19** EDHM hashes in the repo —
+   including `A8570CC2875ECC7C`, `16F88966C091FC55`, `62FB9466E5F672F3`, and
+   `EAA5F18F10533BD1` from EDHM v22.02 — leaving only `0D4329BDF65DE8F7` from
+   an external 2026-10-15 capture.
+6. **Secondary asset scan:** scanning all 108,417 `Win64/00..0f` asset files
+   (including 55,145 nested streams up to 1 GiB) found `0` additional stock
+   DXBC containers.
 
-## Blocking findings affecting PR #396 (`e54f59e9`)
+## Newly resolved shifted pairs (46 pure CB/patch pairs + 1 interface rewrite)
 
-1. **`CB53257EFE8B1696` (SRV Turret D PS) maps to `1DDFB30B70E72A50`, not
-   `141A5F60EE329B01`:** PR #396 computed `141A5F60EE329B01` by running
-   forward `cb1`-only `shader_remap` on a 334925 dump and noted it was absent
-   from the 2026-12-10 build-337337 dump. On build-337337 stock
-   `1DDFB30B70E72A50` (`Effects2_Win64_SM50.arc`), reversing **only `cb2`**
-   (`cb2[2].x -> cb2[2].w`, `cb2[13].yzw -> cb2[13].xyz`, 6 edits) reproduces
-   `141A5F60EE329B01` bit-for-bit, while reversing **`cb1 + cb2`** (2 `cb1` +
-   6 `cb2` = 8 edits) simultaneously reproduces `CB53257EFE8B1696` and
-   3Dmigoto hook `ad901c638154978f`.
-2. **Two of PR #396's seven "confirmed unchanged" hashes are absent from build
-   337337:** `015EF9349EC097E8`, `37649F54AD53319C`, `AC3CE66FBAF0FA9A`,
-   `B98B140FC83B4448`, and `FCF7BD2896751D96` are present verbatim in
-   build-337337 stock, but **`DF3503CD07F9B10C`** (`flat_projection_recipes.h`,
-   `srv_turret_math.h`, `holo_families.h`) and **`F8D8A92E96419901`**
-   (`holo_families.h`, `kHoloIconCore`) are absent from all 8,155 stock
-   shaders. Neither reads `cb1 >= 222`, so forward `shader_remap` on a 334925
-   dump reported `0` edits; both should stay on `unconfirmed_hashes.txt` until
-   captured on 337337.
-
-## Newly resolved shifted pairs (46, pending application)
-
-Staged in `.agents/build-337337/shader_archive_pending.txt` (`OLD NEW source`,
-directly readable by `.agents/build-337337/shader_apply_map.py`). All 46
-entries have `ambiguous = false`. Twenty of these 46 old hashes (`11` `cb1` +
-`9` `cb2`) appear in `tools/flat_temporal_test/traces/*.bin`, so the follow-up
-code PR must append all 46 pairs to `kTraceHashTo337337` and run
-`flat_temporal_test --trace-remap`.
+The 46 pure CB/patch pairs are staged in
+`.agents/build-337337/shader_archive_pending.txt` (`OLD NEW source`, directly
+readable by `.agents/build-337337/shader_apply_map.py`, all `ambiguous = false`).
+Twenty of these 46 old hashes (`11` `cb1` + `9` `cb2`) appear in
+`tools/flat_temporal_test/traces/*.bin`, so the follow-up code PR must append
+all 46 pairs to `kTraceHashTo337337` and run `flat_temporal_test --trace-remap`.
 
 ### `cb1`-shifted stock and ED-UP patcher pairs (36)
 
@@ -191,13 +194,24 @@ hash and its 64-bit 3Dmigoto FNV-1(0) hook hash; every VS row reproduces its
 | `A2C2D5510BF1926D` | `BF08C0104A38A843` | VS | 4 | `cb2[2].xy->cb2[1].zw`, `cb2[2].w->cb2[2].x` (`ForwardColumns 7` unchanged) | `flat_projection_recipes.h`, `holo_families.h` (+5 tools) |
 | `F321711CF47EB970` | `93834CF07473437C` | PS | 5 | Tail `+1` scalar (`3dm=d5838a28179d8e0d`) | `flat_projection_recipes.h` (+5 tools) |
 
-## Newly confirmed-unchanged hashes (20, pending confirmation)
+### Proven stock interface rewrite (1, apply together with live PS companion)
+
+Held out of `.agents/build-337337/shader_archive_pending.txt` because Frontier
+added an output varying, which changes `srv_turret_hud_shader.h` signature C
+and requires pairing with the live build-337337 radar disc PS companion:
+
+| 334925 | 337337 | Stage | Source | Interface delta & code impact |
+|---|---|---|---|---|
+| `DF3503CD07F9B10C` | `2A6B42C61152A2B2` | VS | `Effects2_Win64_SM50.arc` | Adds `__USER_RADAR_LOCALKEY_COLOUR` (`o0.xyz`), renumbers `TEXCOORD` `o0->o1` and `SV_POSITION` `o1->o2`, moves distance input `v1.x->v1.w`; keeps `CB2[10]` and `ForwardColumns, 6`. Update `holo_families.h:37`, `flat_projection_recipes.h:91`, `srv_turret_math.h:223`, and `srv_turret_hud_shader.h` signature C once the live build-337337 PS companion (`109EC520C264F17A` / `476BFE0758D13373` family) is confirmed on flight. |
+
+## Newly confirmed-unchanged hashes (22, pending confirmation)
 
 Staged in `.agents/build-337337/shader_archive_unchanged.txt`. Fifteen match
-build-337337 stock bytecode with `0` edits and `ambiguous = false`; five match
-installed EDHM `ShaderFixes/*.txt` overrides whose bytecode and underlying
-stock build-337337 shaders both have `0` edits. All 20 can be removed from
-`.agents/build-337337/unconfirmed_hashes.txt` without changing source literals.
+build-337337 stock bytecode with `0` edits and `ambiguous = false`; seven match
+EDHM `ShaderFixes/*.txt` overrides (five from installed v22.04 + two from
+v22.02) whose bytecode and underlying stock build-337337 shaders both have `0`
+edits. All 22 can be removed from `.agents/build-337337/unconfirmed_hashes.txt`
+without changing source literals.
 
 | Hash (unchanged on 337337) | Source | Primary `src/d3d11/` & `tools/` hits |
 |---|---|---|
@@ -207,6 +221,7 @@ stock build-337337 shaders both have `0` edits. All 20 can be removed from
 | `25D5F73A4616093B` | `Effects_Win64_SM50.arc` | `concourse_cull_core.h`, `eye_draw_snapshot.h` (+4 tools) |
 | `2D8263CC54D55398` | `Effects_Win64_SM50.arc` | `flat_projection_recipes.h` (+1 tools) |
 | `3D8442D2FC1DCADD` | `EliteDangerous64.exe` | `concourse_cull_core.h`, `flat_projection_recipes.h` (+1 tools) |
+| `62FB9466E5F672F3` | EDHM v22.02 `1a696e8bae6eec02-ps.txt` (stock `63ABD86359B57D01`, `0` edits; v22.04 is `5F26E558A7CA0C50`) | `flat_projection_recipes.h` |
 | `70E6FCA6CF692D2A` | `EliteDangerous64.exe` | `concourse_cull_core.h`, `flat_projection_recipes.h` (+1 tools) |
 | `738A98ED038E58B7` | `Effects_Win64_SM50.arc` | `holo_material.h` (+5 tools) |
 | `7F894EB5B6BA82A1` | EDHM `9129cec0b67ffecf-vs.txt` (stock `E904D334BC8B11EA`, `0` edits) | `eye_draw_snapshot.h` |
@@ -220,20 +235,33 @@ stock build-337337 shaders both have `0` edits. All 20 can be removed from
 | `BF2302BCC7B434DB` | `EliteDangerous64.exe` | `flat_dof_blur_math.h`, `flat_runtime.cpp`, `flat_runtime_model.h` (+3 tools) |
 | `C67370DE72E4422C` | EDHM `3c368da8a7c2c1cb-ps.txt` (stock `869FFF43E875906E`, `0` edits) | `flat_projection_recipes.h` |
 | `CB7AF179DF4E6A60` | EDHM `2e754bfb531333cf-ps.txt` (stock `DBF1725726018F52`, `0` edits) | `flat_projection_recipes.h` |
+| `EAA5F18F10533BD1` | EDHM v22.02 `380822531cf1f3d4-ps.txt` (stock `E8948389387DA083`, `0` edits; v22.04 is `924FD06723B7FAB8`) | `flat_mono_frame.h` |
 | `F2F872B191F656D5` | `Effects_Win64_SM50.arc` | `ui_depth.cpp`, `ui_layer_math.h` (+1 tools) |
 
-## Cross-check of already-mapped hashes (`development` + PR #396)
+## Historical ED-UP self-hashes in `src/d3d11/particle_fix.cpp` (2, not stock)
 
-All 243 pairs across `development` (230) and PR #396 (13) are now **100%
-accounted for**:
+Both remaining `particle_fix.cpp` VS hashes were reproduced bit-for-bit by
+compiling ED-UP's own historical August-2026 HLSL replacements with
+`d3dcompiler_47.dll` (`main`, `vs_5_0`, flags `0/0`). Neither is a Frontier
+stock shader (none of build 337337's 856 stock VSs declare or read `cb3`).
+Do **not** map either to a stock hash; remove both from
+`.agents/build-337337/unconfirmed_hashes.txt` and evaluate dead-entry cleanup
+separately:
+
+| Listed hash | Generating ED-UP HLSL | First commit | Emitted bytes | Underlying stock VS (`334925 -> 337337`) |
+|---|---|---|---:|---|
+| `1FBA99C4911D7ACF` | `src/d3d11/flare_vs.h` (`kFlareWorldVS`) | `9db31a9c` (2026-08-29) | 4,800 | `6041FD2D3D0164E1` → `06DFDD62A0DF8791` *(not a remap target)* |
+| `DB113566B6A59C5B` | `src/d3d11/particle_vs.h` (guarded `kParticleWorldVS`) | `6ef98a48` (2026-08-23) | 7,300 | `EB787F983BC1F5A3` → `4F5EDD992B016C8D` *(not a remap target)* |
+
+## Cross-check of already-mapped hashes (`development` + PR #396 `97b0274b`)
+
+All 243 pairs across `development` (230) and PR #396 `97b0274b` (13) are **100%
+proven**:
 
 - **233 / 243** are present in stock build-337337 archives and reverse-map via
-  `cb1` with `0` disagreements and `0` ambiguity — including PR #396's
-  `EEAAC839A9F09448 -> 8E88218C7D01FB3A` (`Effects_Win64_SM50.arc`, 13 edits)
-  and `F786D34B5E118D5E -> 74FE3DE912E6354D` (`Effects_Win64_SM50.arc`, 24
-  edits).
-- **10 / 243** are not direct `cb1`-only stock archive blobs; every one now
-  has exact provenance:
+  `cb1` with `0` disagreements and `0` ambiguity.
+- **10 / 243** are `cb1+cb2`, ED-UP generated, or EDHM overrides — every one
+  reproduced bit-for-bit:
 
 | 334925 | 337337 | Origin in `shader_map.txt` | Provenance |
 |---|---|---|---|
@@ -246,18 +274,19 @@ accounted for**:
 | `C21E17F391CC04AF` | `321C0CDC195E77CF` | `dump` | ED-UP `engineVelocityPatchPs` on stock PS `4351BB298DD54DB0` |
 | `C4835018A5128866` | `C2CF2B4AFEF9C352` | `dump` | ED-UP `engineVelocityPatchPs` on stock PS `BE4D858CA791CEC9` |
 | `CAD1F585EDDC5641` | `19F93A94D2792964` | `fixture` | EDHM `t120` strip override (`ShaderFixes` match, 4 `b1` edits) |
-| `CB53257EFE8B1696` | **`1DDFB30B70E72A50`** (PR #396 has `141A5F60EE329B01`) | `dump334925` | **PR #396 fix:** `Effects2_Win64_SM50.arc` `cb1+cb2` shift (2 `cb1` + 6 `cb2` edits; `141A5F60EE329B01` is only the `cb1`-only intermediate) |
+| `CB53257EFE8B1696` | `1DDFB30B70E72A50` | `arc337337` | `Effects2_Win64_SM50.arc` `cb1+cb2` shift (2 `cb1` + 6 `cb2` edits; fixed in PR #396 `97b0274b`) |
 
 ## SRV turret literals (`src/d3d11/srv_turret_math.h`, 23 distinct hashes)
 
-**21 of 23** literals are now resolved or confirmed unchanged bit-for-bit; only
-the rewritten radar disc pair (`DF3503CD07F9B10C` + `8C08EB252B0F6095`) awaits
-live flight confirmation:
+**22 of 23** literals are now resolved or confirmed unchanged bit-for-bit
+(`21` pure CB/unchanged + `1` proven interface rewrite `DF3503CD -> 2A6B42C6`);
+only the rewritten radar disc PS (`8C08EB252B0F6095`) awaits a live flight
+capture:
 
-| Literal (`development` / PR #396) | Build-337337 hash | Reverse 334925 | Edits | Status |
+| Literal (`development` / PR #396 `97b0274b`) | Build-337337 hash | Reverse 334925 | Edits | Status |
 |---|---|---|---:|---|
 | `0465548F9DE478A3` | `0465548F9DE478A3` | `2CECEC3065EF0D4A` | 2 `b1` | already remapped & verified |
-| `CB53257EFE8B1696` (PR #396: `141A5F60EE329B01`) | **`1DDFB30B70E72A50`** | `CB53257EFE8B1696` | 2 `b1` + 6 `b2` | **PR #396 fix** (`cb1+cb2` shift; `141A` is `cb1`-only) |
+| `1DDFB30B70E72A50` | `1DDFB30B70E72A50` | `CB53257EFE8B1696` | 2 `b1` + 6 `b2` | remapped & verified in PR #396 `97b0274b` |
 | `1989E6D3B405FDE0` | `85CA0AD783DA26B9` | — | 2 `b1` | newly resolved (pending) |
 | `1E1C49DC51C0E509` | `17CAE5374E4920D6` | — | 6 `b2` | newly resolved (pending, `cb2`) |
 | `3B3433E4FEBBC37B` | `1DDF92CA04191F82` | — | 5 `b2` | newly resolved (pending, `cb2`) |
@@ -265,7 +294,7 @@ live flight confirmation:
 | `59A23EE4E4F29063` | `59A23EE4E4F29063` | `A4D03619D631B186` | 2 `b1` | already remapped & verified |
 | `5DAD41AA66757CE3` | `D3C1A35B5A0136EA` | — | 2 `b1` | newly resolved (pending) |
 | `65861AC394D51526` | `C35DCD932351F64F` | — | 1 `b2` | newly resolved (pending, `cb2`) |
-| `8C08EB252B0F6095` | — | — | — | unfound (radar disc PS interface rewritten in 337337; structural candidates `109EC520C264F17A` / `476BFE0758D13373` family — confirm on flight) |
+| `8C08EB252B0F6095` | — | — | — | unresolved (radar disc PS interface rewritten; structural shortlist `109EC520C264F17A` / `476BFE0758D13373` — confirm on flight) |
 | `8F0406C30FE7F2DC` | `8F0406C30FE7F2DC` | `5559BD94B6852E83` | 5 `b1` | already remapped & verified |
 | `9611A454527F7FEB` | `9611A454527F7FEB` | `9611A454527F7FEB` | 0 | confirmed unchanged |
 | `9A80F437CC6C9D3C` | `9A80F437CC6C9D3C` | `81216C77F90DEDD6` | 2 `b1` | already remapped & verified |
@@ -274,68 +303,63 @@ live flight confirmation:
 | `B232077D472397FD` | `B232077D472397FD` | `C4B4B334B26E81A9` | 2 `b1` | already remapped & verified |
 | `B4786E0A0B199285` | `B4786E0A0B199285` | `B4786E0A0B199285` | 0 | confirmed unchanged |
 | `B932058F26B76691` | `B932058F26B76691` | `B932058F26B76691` | 0 | confirmed unchanged |
-| `DF3503CD07F9B10C` | — | — | — | unfound (radar disc VS interface rewritten in 337337; structural candidate `2A6B42C61152A2B2` — confirm on flight; also mistakenly cleared in PR #396) |
+| `DF3503CD07F9B10C` | `2A6B42C61152A2B2` | `DF3503CD07F9B10C` | rewrite | proven interface rewrite (adds `RADAR_LOCALKEY_COLOUR` output; apply with live PS companion & signature C update) |
 | `E6E29EE4A860F7BE` | `E6E29EE4A860F7BE` | `E95634B0F61D218F` | 2 `b1` | already remapped & verified |
 | `EAB8A1C95A13FFBE` | `4BFF67D4B566EE0C` | — | 31 `b1` | newly resolved (pending) |
 | `F8B8F9BD03EE64A5` | `F8B8F9BD03EE64A5` | `A888D51024D9798E` | 2 `b1` | already remapped & verified |
 | `F98A4172A82672DD` | `F98A4172A82672DD` | `EA02FAC2BD6C643C` | 2 `b1` | already remapped & verified |
 
-## Remaining open hashes from PR #396's 82 (17 total)
+## Remaining open hashes from PR #396 (`97b0274b`)'s 84 (14 total)
 
-Once the 65 pending resolutions above (`45` shifted from `unconfirmed_hashes.txt`
-+ `20` confirmed unchanged) are applied, **15 of the 19** non-zero files in
+Once the 70 resolved/classified entries above (`45` pure CB/patch shifted +
+`1` proven interface rewrite + `22` confirmed unchanged + `2` ED-UP self-hashes)
+are accounted for, **17 of the 20** non-zero files in
 `.agents/build-337337/unconfirmed_hashes.txt` drop to `0`
 (`concourse_cull_core.h`, `engine_velocity_families.h`,
 `cockpit_glass_probe_core.h`, `flat_star_glow_math.h`, `flat_runtime.cpp`,
 `holo_material.h`, `cockpit_glass_core.h`, `eye_tonemap_snapshot.h`,
-`flat_dof_blur_math.h`, `ui_depth.cpp`, `ui_layer_math.h`,
-`eye_draw_snapshot.h`, `eye_panel_snapshot.h`, `flat_forward_light.h`,
-`vr_hud_glow_math.h`). Only **4** files retain open entries (plus
-`holo_families.h` if PR #396 restores `F8D8A92E96419901`).
+`flat_dof_blur_math.h`, `flat_mono_frame.h`, `particle_fix.cpp`,
+`ui_depth.cpp`, `ui_layer_math.h`, `eye_draw_snapshot.h`,
+`eye_panel_snapshot.h`, `flat_forward_light.h`, `vr_hud_glow_math.h`). Only
+**3** files retain open entries (`flat_projection_recipes.h`,
+`flat_ui_layer_math.h`, `holo_families.h`).
 
-### Non-stock EDHM overrides awaiting EDHM's 337337 update (13 hashes, 3 files)
+### Non-stock EDHM overrides awaiting EDHM's 337337 update (12 hashes, 2 files)
 
-All 9 installed-`ShaderFixes` rows below are byte-exact matches to EDHM's
-assembled `.txt` overrides; the 4 historical rows are already documented as
-EDHM overrides in `src/` and `docs/` and are not present in the current 77
-`ShaderFixes` files. (The 5 EDHM hashes whose override and underlying stock
-shaders are both unchanged on 337337 are listed in the unchanged table above.)
+Eleven of twelve are byte-exact matches to EDHM v22.02/v22.04 `ShaderFixes/*.txt`
+overrides; only `0D4329BDF65DE8F7` is from an external 2026-10-15 capture.
+(The 7 EDHM hashes whose override and underlying stock shaders are both
+unchanged on 337337 are listed in the unchanged table above.)
 
 | File | Line (PR #396) | Hash | EDHM `ShaderFixes` file & build-337337 status |
 |---|---:|---|---|
-| `src/d3d11/flat_mono_frame.h` | L168 | `EAA5F18F10533BD1` | Historical EDHM mono-frame bloom/tone PS (not in current `ShaderFixes`) |
 | `src/d3d11/flat_projection_recipes.h` | L92 | `76BF170A625F18E3` | `c96ccbcb35950166-ps.txt` (radar disc PS; underlying stock interface rewritten) |
 | `src/d3d11/flat_projection_recipes.h` | L93 | `02CC981DF36257C3` | `0f80d300a37639f3-ps.txt` (radar disc PS; underlying stock interface rewritten) |
 | `src/d3d11/flat_projection_recipes.h` | L154 | `EC998602427115F3` | `a555a6cdc80553e3-ps.txt` (hooks `cb2`-shifted stock `0C8FCDB6A3BECCE6 -> 49BD3C06FF10CF20`) |
-| `src/d3d11/flat_projection_recipes.h` | L392 | `A8A8C196617726EA` | `9798f7cba8194a6c-ps.txt` (`b1` shift predicts `8D81E5613F993F0D`, hooks `E95634B0F61D218F -> E6E29EE4A860F7BE`, new 3dm `b8091a679addbe1b-ps.txt`; confirm against EDHM's 337337 release) |
-| `src/d3d11/flat_projection_recipes.h` | L394 | `16F88966C091FC55` | Historical EDHM PS (hooks `b1`-shifted stock `A2965EC2931A39C8 -> 2A24AB58F7A95816`; not in current `ShaderFixes`) |
-| `src/d3d11/flat_projection_recipes.h` | L396 | `62FB9466E5F672F3` | Historical EDHM PS paired with `vs_1A6EE8FA9FE4F7B6` (not in current `ShaderFixes`) |
+| `src/d3d11/flat_projection_recipes.h` | L392 | `A8570CC2875ECC7C` | v22.02 `c4f04894e3f6ae79-ps.txt` (`b1` shift predicts **`0AB01B903126624A`**, 2 edits; hooks `EA02FAC2 -> F98A4172`, new 3dm `c99fe0e26fbd7976`; v22.04 is `CEB005EBB3BC59D9`) |
+| `src/d3d11/flat_projection_recipes.h` | L392 | `A8A8C196617726EA` | v22.02/v22.04 `9798f7cba8194a6c-ps.txt` (`b1` shift predicts **`8D81E5613F993F0D`**, 2 edits; hooks `E95634B0 -> E6E29EE4`, new 3dm `b8091a679addbe1b`) |
+| `src/d3d11/flat_projection_recipes.h` | L394 | `16F88966C091FC55` | v22.02 `b4523c39a461fd35-ps.txt` (`b1` shift predicts **`DDC8489991D03E62`**, 27 edits; hooks `A2965EC2 -> 2A24AB58`, new 3dm `3e934d97cbcd7307`; v22.04 is `134D967A180B4BE1`) |
 | `src/d3d11/flat_projection_recipes.h` | L397 | `289C3EA6EA3EFAF9` | `d5838a28179d8e0d-ps.txt` (hooks `cb2`-shifted stock `F321711CF47EB970 -> 93834CF07473437C`) |
 | `src/d3d11/flat_projection_recipes.h` | L398 | `0FAE3495E01DE787` | `2b803276d219086b-ps.txt` (hooks `cb2`-shifted stock `65861AC394D51526 -> C35DCD932351F64F`) |
 | `src/d3d11/flat_projection_recipes.h` | L400 | `5270C41523EAF95A` | `b1f29dc866cb17fa-ps.txt` (hooks `cb2`-shifted stock `1E1C49DC51C0E509 -> 17CAE5374E4920D6`) |
 | `src/d3d11/flat_projection_recipes.h` | L401 | `4F39912FEED610E2` | `97e6b9ff825cb157-ps.txt` (hooks `cb2`-shifted stock `3AD8AABF289A1D8E -> 58EB965B872A735B`) |
 | `src/d3d11/flat_projection_recipes.h` | L402 | `9FDA9FAB05B654BD` | `5d106a121c0a90bc-ps.txt` (hooks `cb2`-shifted stock `3B3433E4FEBBC37B -> 1DDF92CA04191F82`) |
-| `src/d3d11/flat_ui_layer_math.h` | L123 | `0D4329BDF65DE8F7` | Historical EDHM `kFlatUiSourceTonePsEdhm` (not in current `ShaderFixes`) |
+| `src/d3d11/flat_ui_layer_math.h` | L123 | `0D4329BDF65DE8F7` | External 2026-10-15 reporter EDHM tone PS (`kFlatUiSourceTonePsEdhm`); not present in EDHM v13.4–v22.04 or git history. Stock `E8948389387DA083` (`380822531cf1f3d4`) and all known EDHM variants of it have `0` `cb1` edits on 337337. |
 
-### Unfound hashes (4 from PR #396's 82, plus 2 falsely cleared in PR #396)
+### Unresolved stock shaders needing a live build-337337 capture (2 hashes, 2 files)
 
 | File | Line (PR #396) | Hash | Classification and next step |
 |---|---:|---|---|
-| `src/d3d11/flat_projection_recipes.h` | L92 | `8C08EB252B0F6095` | Radar disc PS paired with `DF3503CD07F9B10C`. Frontier added `__USER_RADAR_LOCALKEY_COLOUR` to the radar disc VS/PS interface in build 337337 (structural successor family: `cb1[91]/cb2[22]` PSs such as `109EC520C264F17A` / `476BFE0758D13373`). Capture live in a 337337 cockpit/SRV flight to confirm exact runtime hash(es); do not promote without capture. |
-| `src/d3d11/flat_projection_recipes.h` | L392 | `A8570CC2875ECC7C` | Alternate target-sphere PS paired with `vs_8F0406C30FE7F2DC` alongside EDHM `A8A8C196617726EA` (which hooks `E95634B0F61D218F -> E6E29EE4A860F7BE`). Absent from all 8,155 stock shaders and from the current 77 `ShaderFixes`; likely an alternate/historical EDHM override of stock `EA02FAC2BD6C643C -> F98A4172A82672DD`. |
-| `src/d3d11/particle_fix.cpp` | L237 | `1FBA99C4911D7ACF` | Supplied-axis particle billboard **VS** (`particle_fix.cpp:215`). Already absent from Frontier's static effects archive since build `334473` (`docs/build-334473.md:18`); retired historical hash. |
-| `src/d3d11/particle_fix.cpp` | L237 | `DB113566B6A59C5B` | Supplied-axis particle billboard **VS** (`particle_fix.cpp:215`). Already absent from Frontier's static effects archive since build `334473` (`docs/build-334473.md:18`); retired historical hash. |
-| `src/d3d11/flat_projection_recipes.h` / `srv_turret_math.h` / `holo_families.h` | L91 | `DF3503CD07F9B10C` | *(Falsely cleared as unchanged in PR #396.)* Radar disc VS (`ForwardColumns, 6`). Absent from all 8,155 build-337337 stock shaders; structural build-337337 successor is `2A6B42C61152A2B2` (`cb2[10]`, `ForwardColumns, 6`, adds `__USER_RADAR_LOCALKEY_COLOUR` output). Confirm on a 337337 flight before adopting. |
-| `src/d3d11/holo_families.h` | L35 | `F8D8A92E96419901` | *(Falsely cleared as unchanged in PR #396.)* Radar star icon core VS (`kHoloIconCore`, paired with `ps_16196F69ADE35E77`, both absent from build-337337 stock). Confirm on a 337337 flight. |
+| `src/d3d11/flat_projection_recipes.h` / `srv_turret_math.h` | L92 | `8C08EB252B0F6095` | Radar disc PS paired with `DF3503CD07F9B10C -> 2A6B42C61152A2B2`. Frontier rewrote the interface to consume `__USER_RADAR_LOCALKEY_COLOUR` and changed ring tint to `5.26`; structural build-337337 shortlist is **`109EC520C264F17A`** (no-loop, 48 instr) / **`476BFE0758D13373`** (contact-loop, 83 instr). Capture live in a 337337 cockpit/SRV flight to confirm exact runtime hash(es); do not promote without capture. |
+| `src/d3d11/holo_families.h` | L35 | `F8D8A92E96419901` | Radar star icon core VS (`kHoloIconCore`, `o3` `SV_POSITION`, paired with `ps_16196F69ADE35E77` in `census_054801_f1.txt` `n=6, i=4, sd=16`, textured, `SRC_ALPHA/ONE/ADD`). Structural build-337337 pair is **`855D6B4132A573C7` / `A7D3B388586A8A90`** (the only textured `o3` ring-constant pair; `2EBCB0FE9C9ABE7A` / `71F03790DF0C77DD` is the untextured `o3` sibling). Capture live on a 337337 flight to confirm. |
 
 ## Applying the pending hashes in a follow-up code PR
 
-After PR #396 lands (with `CB53257EFE8B1696 -> 1DDFB30B70E72A50` corrected and
-`DF3503CD07F9B10C` / `F8D8A92E96419901` kept open):
+After PR #396 (`97b0274b`) merges into `development`:
 
-1. Apply `.agents/build-337337/shader_archive_pending.txt` across `src/` and
-   `tools/` (note `.agents/build-337337/shader_apply_map.py` holds
-   `srv_turret*` and `native_on_foot*` by default, so update
+1. Apply `.agents/build-337337/shader_archive_pending.txt` (46 pure CB/patch
+   pairs) across `src/` and `tools/` (note `.agents/build-337337/shader_apply_map.py`
+   holds `srv_turret*` and `native_on_foot*` by default, so update
    `srv_turret_math.h`, `srv_turret_hud_shader.h`, `native_on_foot_f115.h`,
    and `tools/srv_turret_hud_test/` explicitly for the turret/HUD hashes).
 2. Update `flat_projection_recipes.h:155` and
@@ -345,12 +369,14 @@ After PR #396 lands (with `CB53257EFE8B1696 -> 1DDFB30B70E72A50` corrected and
 3. Append all 46 pairs to `.agents/build-337337/shader_map.txt` and to
    `kTraceHashTo337337` in `tools/flat_temporal_test/flat_temporal_test.cpp`,
    then run `flat_temporal_test --trace-remap tools\flat_temporal_test\traces`.
-4. Remove all 65 resolved/confirmed-unchanged hashes (`45` shifted from
-   `unconfirmed_hashes.txt` + `20` unchanged) from
-   `.agents/build-337337/unconfirmed_hashes.txt`, update the summary counts in
-   `docs/build-337337.md`, and remove the staged `shader_archive_pending.txt`
-   and `shader_archive_unchanged.txt` files once folded into `shader_map.txt`.
-5. Validate the code PR through the full native Windows build and capture a
-   cockpit/SRV flight on 337337 to confirm the radar disc/icon successors
-   (`2A6B42C61152A2B2` + `109EC520`/`476BFE07` family, `kHoloIconCore`) and
-   verify `1EEA0A40E001BB7A` jittering at `cb2[7..10]`.
+4. Remove the 69 resolved/non-stock hashes (`45` shifted from
+   `unconfirmed_hashes.txt` + `22` confirmed unchanged + `2` dead August-2026
+   ED-UP self-hashes `1FBA99C4911D7ACF` / `DB113566B6A59C5B`) from
+   `.agents/build-337337/unconfirmed_hashes.txt`, update `docs/build-337337.md`,
+   and remove the staged `shader_archive_pending.txt` and
+   `shader_archive_unchanged.txt` files once folded into `shader_map.txt`.
+5. Capture one build-337337 cockpit/SRV radar flight to confirm the live PS
+   companion for `DF3503CD07F9B10C -> 2A6B42C61152A2B2` (`109EC520` / `476BFE07`
+   family, updating `srv_turret_hud_shader.h` signature C simultaneously) and
+   `kHoloIconCore` (`855D6B4132A573C7` / `A7D3B388586A8A90`), and validate the
+   code PR through the full native Windows build.

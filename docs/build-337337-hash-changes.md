@@ -2,31 +2,37 @@
 
 ## Status
 
-- **State (2026-12-10): side-by-side before/after hash lookup for all `289`
-  known build `334925 -> 337337` shader hash shifts and `20` newly
+- **State (2026-12-10): side-by-side before/after hash lookup for all `290`
+  known build `334925 -> 337337` shader hash shifts and `22` newly
   confirmed-unchanged hashes (#387).**
-- **Breakdown of the `289` shifted pairs:**
-  - **46 newly resolved (pending application):** staged in
+- **Breakdown of the `290` shifted pairs:**
+  - **46 newly resolved pure CB/patch pairs (pending application):** staged in
     `.agents/build-337337/shader_archive_pending.txt` (`35` stock `cb1` + `10`
     stock radar `cb2` + `1` ED-UP `engineVelocityPatchPs`, all `0` ambiguity;
     `24214E7C45496BE0 -> 1EEA0A40E001BB7A` also moves `ForwardColumns` row
     `8 -> 7`).
-  - **13 in PR #396:** pending merge into `development` (`12` verified in
-    stock build-337337 archives; **`CB53257EFE8B1696` requires correction from
-    `141A5F60EE329B01` to `1DDFB30B70E72A50`** due to a simultaneous `cb2`
-    layout shift).
+  - **1 proven stock interface rewrite (`DF3503CD07F9B10C -> 2A6B42C61152A2B2`):**
+    reproduced bit-for-bit via two independent reconstructions; held out of
+    blind text-swap so `srv_turret_hud_shader.h` signature C and the live
+    build-337337 radar disc PS companion update together.
+  - **13 in PR #396 (`97b0274b`, all CI checks green):** pending CODEOWNER
+    merge into `development` (`12` verified via `cb1` + `CB53257EFE8B1696 ->
+    1DDFB30B70E72A50` verified via `cb1 + cb2`).
   - **230 already applied on `development`:** in
     `.agents/build-337337/shader_map.txt` (`221` verified in stock archives,
     `7` ED-UP patcher reproductions including `8CE395239A9E204B` and
-    `8DC55B20CD9769FA`, `2` EDHM `t120` overrides — `100%` accounted for).
-- **Confirmed unchanged (`before == after`):** `20` newly verified hashes
+    `8DC55B20CD9769FA`, `2` EDHM `t120` overrides — `100%` proven).
+- **Confirmed unchanged (`before == after`):** `22` newly verified hashes
   staged in `.agents/build-337337/shader_archive_unchanged.txt` (`15` stock +
-  `5` EDHM overrides with `0` edits on both override and underlying stock).
-- **Companion ledger:** see `docs/build-337337-shader-hashes.md` for static
-  container coverage, the `23` `srv_turret_math.h` literals (`21/23` resolved
-  or unchanged), PR #396's two false-unchanged catches (`DF3503CD07F9B10C`,
-  `F8D8A92E96419901`), and the `17` remaining open hashes (`13` EDHM + `4`
-  unfound).
+  `7` EDHM overrides with `0` edits on both override and underlying stock).
+- **Also resolved as non-stock ED-UP outputs (`2`):** `1FBA99C4911D7ACF` and
+  `DB113566B6A59C5B` in `particle_fix.cpp` are ED-UP's own compiled August-2026
+  HLSL replacements (not stock shaders).
+- **Companion ledger:** see `docs/build-337337-shader-hashes.md` for all
+  verification passes, `22/23` resolved/unchanged `srv_turret_math.h` literals,
+  the `12` EDHM overrides awaiting EDHM's 337337 update (including predicted
+  `cb1` remaps for `A8570CC2`, `A8A8C196`, `16F88966`), and the only `2`
+  remaining unresolved stock hashes (`8C08EB252B0F6095`, `F8D8A92E96419901`).
 
 ---
 
@@ -92,7 +98,13 @@ verified `337337` replacement (`0` ambiguity across all 46: `35` stock `cb1` +
 | `A2C2D5510BF1926D` | `BF08C0104A38A843` | 4 | `Effects2_Win64_SM50.arc` | `flat_projection_recipes.h`, `holo_families.h` (+5 tools) |
 | `F321711CF47EB970` | `93834CF07473437C` | 5 | `Effects2_Win64_SM50.arc` | `flat_projection_recipes.h` (+5 tools) |
 
-## PR #396 changes (13 pairs)
+### Proven stock interface rewrite (1, apply with live PS companion)
+
+| Before (334925) | After (337337) | Change | Source | Primary `src/d3d11/` & `tools/` hits |
+|---|---|---|---|---|
+| `DF3503CD07F9B10C` | `2A6B42C61152A2B2` | Interface rewrite (`+RADAR_LOCALKEY_COLOUR`, `v1.x->v1.w`; `ForwardColumns 6` unchanged) | `Effects2_Win64_SM50.arc` | `flat_projection_recipes.h`, `holo_families.h`, `srv_turret_hud_shader.h`, `srv_turret_math.h` (+10 tools) |
+
+## PR #396 changes (13 pairs, head `97b0274b`)
 
 | Before (334925) | After (337337) | `b1` edits | Origin | 337337 archive check |
 |---|---|---:|---|---|
@@ -106,15 +118,15 @@ verified `337337` replacement (`0` ambiguity across all 46: `35` stock `cb1` +
 | `7AA0441EE0E88667` | `98B178C1002F5CBC` | 165 | `dump334925` | Verified (`Effects2_Win64_SM50.arc`) |
 | `98337732C955AD01` | `95FB5584E10F396B` | 87 | `dump334925` | Verified (`Effects2_Win64_SM50.arc`) |
 | `988711D4745DC5C7` | `36534E1FE44A2373` | 92 | `dump334925` | Verified (`Effects2_Win64_SM50.arc`) |
-| `CB53257EFE8B1696` | **`1DDFB30B70E72A50`** *(PR #396 has `141A5F60EE329B01`)* | 2 `b1` + 6 `b2` | `dump334925` | **PR #396 fix:** `Effects2_Win64_SM50.arc` (`141A5F60EE329B01` is only `cb1`-shifted) |
+| `CB53257EFE8B1696` | `1DDFB30B70E72A50` | 2 `b1` + 6 `b2` | `arc337337` | Verified (`Effects2_Win64_SM50.arc`, fixed in `97b0274b`) |
 | `EEAAC839A9F09448` | `8E88218C7D01FB3A` | 13 | `dump334925` | Verified (`Effects_Win64_SM50.arc`) |
 | `F786D34B5E118D5E` | `74FE3DE912E6354D` | 24 | `dump334925` | Verified (`Effects_Win64_SM50.arc`) |
 
-## Confirmed unchanged (20 newly verified, before == after)
+## Confirmed unchanged (22 newly verified, before == after)
 
 Fifteen stock hashes read no `cb1` row from `222` up (`0` edits, `0`
-ambiguity) and five installed EDHM `ShaderFixes/*.txt` overrides (plus their
-underlying stock shaders) also have `0` edits on build `337337`:
+ambiguity) and seven EDHM `ShaderFixes/*.txt` overrides (plus their underlying
+stock shaders) also have `0` edits on build `337337`:
 
 | Before (334925) | After (337337) | Edits | Source | Primary `src/d3d11/` & `tools/` hits |
 |---|---|---:|---|---|
@@ -124,6 +136,7 @@ underlying stock shaders) also have `0` edits on build `337337`:
 | `25D5F73A4616093B` | `25D5F73A4616093B` | 0 | `Effects_Win64_SM50.arc` | `concourse_cull_core.h`, `eye_draw_snapshot.h` (+4 tools) |
 | `2D8263CC54D55398` | `2D8263CC54D55398` | 0 | `Effects_Win64_SM50.arc` | `flat_projection_recipes.h` (+1 tools) |
 | `3D8442D2FC1DCADD` | `3D8442D2FC1DCADD` | 0 | `EliteDangerous64.exe` | `concourse_cull_core.h`, `flat_projection_recipes.h` (+1 tools) |
+| `62FB9466E5F672F3` | `62FB9466E5F672F3` | 0 | EDHM v22.02 `1a696e8bae6eec02-ps.txt` | `flat_projection_recipes.h` |
 | `70E6FCA6CF692D2A` | `70E6FCA6CF692D2A` | 0 | `EliteDangerous64.exe` | `concourse_cull_core.h`, `flat_projection_recipes.h` (+1 tools) |
 | `738A98ED038E58B7` | `738A98ED038E58B7` | 0 | `Effects_Win64_SM50.arc` | `holo_material.h` (+5 tools) |
 | `7F894EB5B6BA82A1` | `7F894EB5B6BA82A1` | 0 | EDHM `9129cec0b67ffecf-vs.txt` | `eye_draw_snapshot.h` |
@@ -137,6 +150,7 @@ underlying stock shaders) also have `0` edits on build `337337`:
 | `BF2302BCC7B434DB` | `BF2302BCC7B434DB` | 0 | `EliteDangerous64.exe` | `flat_dof_blur_math.h`, `flat_runtime.cpp`, `flat_runtime_model.h` (+3 tools) |
 | `C67370DE72E4422C` | `C67370DE72E4422C` | 0 | EDHM `3c368da8a7c2c1cb-ps.txt` | `flat_projection_recipes.h` |
 | `CB7AF179DF4E6A60` | `CB7AF179DF4E6A60` | 0 | EDHM `2e754bfb531333cf-ps.txt` | `flat_projection_recipes.h` |
+| `EAA5F18F10533BD1` | `EAA5F18F10533BD1` | 0 | EDHM v22.02 `380822531cf1f3d4-ps.txt` | `flat_mono_frame.h` |
 | `F2F872B191F656D5` | `F2F872B191F656D5` | 0 | `Effects_Win64_SM50.arc` | `ui_depth.cpp`, `ui_layer_math.h` (+1 tools) |
 
 ## Already applied on `development` (230 pairs)
