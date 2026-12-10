@@ -164,8 +164,8 @@ on. `light` runs FXAA, the cheaper filter, and costs about 4 bytes of video
 memory for every pixel of the layer, per eye in VR. `sharp` runs SMAA, which
 keeps slanted lines and thin vectors sharper, and costs about 10 bytes for
 every pixel of the layer, per eye in VR: about 160 MB an eye at a 4032x4032
-layer, and 37 MB at 2560x1440 on a flat screen. Both cost GPU time. The older words are still read: `on` and
-`smaa` as `sharp`, and `fxaa` as `light`.
+layer, and 37 MB at 2560x1440 on a flat screen. Both cost GPU time. The older
+words are still read: `on` and `smaa` as `sharp`, and `fxaa` as `light`.
 
 ### Softness
 
