@@ -152,6 +152,33 @@ void testFallback() {
           "a terminal fault switches to plain without waiting for dropped copies");
 }
 
+void testDroppedFrameHistory() {
+    FgFrameSequence frames;
+    frames.TagRecorded();
+    frames.CommitInputs(true);
+    frames.Evaluate(true);
+    frames.Advance();
+    // A dropped Present advances the frame without evaluating admission.
+    frames.Advance();
+    frames.TagRecorded();
+    frames.CommitInputs(true);
+    check(!frames.Evaluate(true).enabled, "a dropped frame breaks the initial consecutive-input run");
+    frames.Advance();
+    frames.TagRecorded();
+    frames.CommitInputs(true);
+    check(frames.Evaluate(true).enabled, "two current frames restore generation after a dropped frame");
+    frames.Advance();
+    // Even submitted inputs cannot preserve presentation history if that
+    // frame was dropped before it reached the presenter.
+    frames.TagRecorded();
+    frames.CommitInputs(true);
+    frames.Advance();
+    frames.TagRecorded();
+    frames.CommitInputs(true);
+    const FgFrameEnable resumed = frames.Evaluate(true);
+    check(!resumed.enabled && resumed.changed, "dropping a tagged frame reasserts disabled state on resumption");
+}
+
 void testHandoff() {
     FgD3d11Handoff handoff;
     check(handoff.NextIn() == 1 && handoff.NextIn() == 2, "the input fence advances on its own timeline");
@@ -283,6 +310,7 @@ int main(int argc, char** argv) {
     testBackendSelection();
     testDlssTiming();
     testCurrentFrameSources();
+    testDroppedFrameHistory();
     testFallback();
     testHandoff();
 #ifdef _WIN32
