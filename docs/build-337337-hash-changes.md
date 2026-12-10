@@ -1,50 +1,49 @@
-# Game build 334925 -> 337337 shader hash changes (before / after)
+# Game build 334925 -> 337337 shader hash reference (complete)
 
 ## Status
 
-- **State (2026-12-10): side-by-side before/after hash lookup for all `290`
-  known `src/` build `334925 -> 337337` shader hash shifts, `7` trace-only
-  `cb1` PS shifts, and `22` newly confirmed-unchanged hashes (#387).**
-- **Scope:** intentionally tracks the build-337337 retarget delta (shifted
-  pairs and newly resolved entries from `unconfirmed_hashes.txt`), not the
-  `149` hashes already confirmed unchanged on `development` / PR #396 or all
-  `8,155` stock shaders.
-- **Breakdown of the `290` `src/` shifted pairs (`+ 7` trace-only):**
+- **State (2026-12-10): complete one-stop shader hash reference for game build
+  `337337` (#387), covering all `474` unique `src/` shader hashes (`290`
+  shifted + `172` confirmed unchanged + `17` non-stock/open, minus `5`
+  fixture/dump-only `shader_map` entries), `15` tools/trace-only hashes
+  (`489` ED-UP-referenced hashes total), and linking all `8,155` stock DXBC
+  shaders in `docs/build-337337-stock-shaders.md`.**
+- **Shifted pairs (`290` in `shader_map` + pending, plus `7` trace-only):**
   - **46 newly resolved pure CB/patch pairs (pending application):** staged in
     `.agents/build-337337/shader_archive_pending.txt` (`35` stock `cb1` + `10`
     stock radar `cb2` + `1` ED-UP `engineVelocityPatchPs`, all `0` ambiguity;
     `24214E7C45496BE0 -> 1EEA0A40E001BB7A` also moves `ForwardColumns` row
     `8 -> 7`).
   - **1 proven stock interface rewrite (`DF3503CD07F9B10C -> 2A6B42C61152A2B2`):**
-    reproduced bit-for-bit via two independent reconstructions; held out of
-    blind text-swap so `srv_turret_hud_shader.h` signature C and the live
-    build-337337 radar disc PS companion update together.
+    reproduced bit-for-bit; held out of blind text-swap so `srv_turret_hud_shader.h`
+    signature C and the live build-337337 radar disc PS update together.
   - **13 in PR #396 (`1fc26d2f`, all CI checks green):** pending CODEOWNER
-    merge into `development` (`12` verified via `cb1` + `CB53257EFE8B1696 ->
-    1DDFB30B70E72A50` verified via `cb1 + cb2`). PR #357 (`0e263f04`, stacked
-    on `1fc26d2f`, all CI checks green) also adopts `6B8C26FAC5558C6C ->
-    04E1EB5F97868490` in `engine_velocity_families.h` /
-    `flat_projection_recipes.h:172`.
-  - **230 already applied on `development`:** in
-    `.agents/build-337337/shader_map.txt` (`221` verified in stock archives,
-    `7` ED-UP patcher reproductions including `8CE395239A9E204B` and
-    `8DC55B20CD9769FA`, `2` EDHM `t120` overrides — `100%` proven).
+    merge into `development` (`12` `cb1` + `CB53257EFE8B1696 ->
+    1DDFB30B70E72A50` `cb1 + cb2`). PR #357 (`0e263f04`) also adopts
+    `6B8C26FAC5558C6C -> 04E1EB5F97868490`.
+  - **230 already applied on `development`:** in `.agents/build-337337/shader_map.txt`
+    (`221` stock + `7` ED-UP patcher reproductions + `2` EDHM `t120` — `100%`
+    proven; `225` in `src/`, `5` fixture/dump-only).
   - **7 trace-only `cb1` PS pairs (not in `src/`):** proven from stock
-    archives and corroborated by an external live 337337 capture; cover `174`
-    unsupported saved events in `tools/flat_temporal_test/traces/*.bin` and
-    are kept outside `.agents/build-337337/shader_archive_pending.txt`.
-- **Confirmed unchanged (`before == after`):** `22` newly verified hashes
-  staged in `.agents/build-337337/shader_archive_unchanged.txt` (`15` stock +
-  `7` EDHM overrides with `0` edits on both override and underlying stock).
-- **Also resolved as non-stock ED-UP outputs (`2`):** `1FBA99C4911D7ACF` and
-  `DB113566B6A59C5B` in `particle_fix.cpp` are ED-UP's own compiled August-2026
-  HLSL replacements (not stock shaders).
-- **Companion ledger:** see `docs/build-337337-shader-hashes.md` for all
-  verification passes, `22/23` resolved/unchanged `srv_turret_math.h` literals,
-  the `12` EDHM overrides awaiting EDHM's 337337 update (including predicted
-  `cb1` remaps for `A8570CC2`, `A8A8C196`, `16F88966`), and the only `2`
-  remaining unresolved stock hashes (`8C08EB252B0F6095`, `F8D8A92E96419901`).
-
+    archives and corroborated live; cover `174` unsupported saved events in
+    `tools/flat_temporal_test/traces/*.bin` (kept outside the `46` pending
+    `src/` pairs).
+- **Confirmed unchanged (`172` `src/` hashes + `3` tools-only, `before == after`):**
+  - **150 pre-existing on `development` & PR #396:** `143` stock + `2` EDHM
+    (`BE02244365AD810C`, `CDDFE2157F5654B8`) on `development` + `5` stock
+    confirmed in PR #396 (`1fc26d2f`; `149` in PR #396's `docs/build-337337.md`
+    plus `4EDE4BC9003BE352` in `srv_turret.cpp`).
+  - **22 newly verified** in `.agents/build-337337/shader_archive_unchanged.txt`
+    (`15` stock + `7` EDHM overrides with `0` edits on override and stock).
+  - **3 tools-code-only stock unchanged:** `8A08FF781272C5F6`,
+    `912477AEF6958379` (also `srv_turret_math.h:22` comment), `DFED8E1C9E191BEC`.
+- **Non-stock & open (`17` `src/` hashes):** `3` ED-UP self-hashes
+  (`1FBA99C4911D7ACF`, `DB113566B6A59C5B`, `1F8D73118F42ED8B`), `12` pending
+  EDHM overrides, and `2` remaining unresolved stock radar hashes
+  (`8C08EB252B0F6095`, `F8D8A92E96419901`).
+- **Companion docs:** `docs/build-337337-stock-shaders.md` (all `8,155` stock
+  build-337337 DXBC shaders) and `docs/build-337337-shader-hashes.md`
+  (verification passes and follow-up checklist).
 ---
 
 ## Pending changes (46 newly resolved, not yet applied to `src/`)
@@ -150,7 +149,7 @@ so `src/` replacement stays scoped to the 46 pending production pairs:
 | `E1C6F68FB5CA11A9` | `F11C368ECCDBB9D8` | 4 | `Effects2_Win64_SM50.arc` | `8` unsupported events (`4` files) |
 | `F694F4DF8F988FAF` | `4C33A49811CA08C6` | 4 | `Effects2_Win64_SM50.arc` | `5` unsupported events (`1` file) |
 
-## Confirmed unchanged (22 newly verified, before == after)
+## Confirmed unchanged — newly verified (22 hashes, before == after)
 
 Fifteen stock hashes read no `cb1` row from `222` up (`0` edits, `0`
 ambiguity) and seven EDHM `ShaderFixes/*.txt` overrides (plus their underlying
@@ -180,6 +179,198 @@ stock shaders) also have `0` edits on build `337337`:
 | `CB7AF179DF4E6A60` | `CB7AF179DF4E6A60` | 0 | EDHM `2e754bfb531333cf-ps.txt` | `flat_projection_recipes.h` |
 | `EAA5F18F10533BD1` | `EAA5F18F10533BD1` | 0 | EDHM v22.02 `380822531cf1f3d4-ps.txt` | `flat_mono_frame.h` |
 | `F2F872B191F656D5` | `F2F872B191F656D5` | 0 | `Effects_Win64_SM50.arc` | `ui_depth.cpp`, `ui_layer_math.h` (+1 tools) |
+
+## Pre-existing confirmed unchanged (`development` & PR #396: 150 `src/` hashes + 3 tools-only, before == after)
+
+Every shader hash already confirmed unchanged (`0` `cb1` edits, `0` ambiguity) on `development` (`143` stock + `2` EDHM `t120` overrides `BE02244365AD810C` / `CDDFE2157F5654B8` in `flat_projection_recipes.h:353-354`) and PR #396 (`1fc26d2f`, `5` additional stock hashes: `015EF9349EC097E8`, `37649F54AD53319C`, `AC3CE66FBAF0FA9A`, `B98B140FC83B4448`, `FCF7BD2896751D96`). PR #396's `docs/build-337337.md` quotes `149` confirmed unchanged (`147` stock outside `srv_turret.cpp` + `2` EDHM); `4EDE4BC9003BE352` (`src/d3d11/srv_turret.cpp:857`) brings the complete `src/` total to `150`. Thirty-six of these active `src/` hashes (plus `912477AEF6958379` in `srv_turret_math.h:22` comment and `tools/`, and `8A08FF781272C5F6` in `tools/`) are corroborated live in EDBF's 164-PS capture.
+
+| Hash (334925 == 337337) | Stage | Bytes | Source | Confirmed on | Live | Primary `src/d3d11/` & `tools/` hits |
+|---|---|---:|---|---|---|---|
+| `015EF9349EC097E8` | PS | 2036 | `Effects_Win64_SM50.arc` | PR #396 (`1fc26d2f`) | EDBF live | `flat_runtime.cpp`, `motion_vs.h`, `ui_depth.cpp` (+1 src) |
+| `0357BBB2DEE43C1F` | VS | 936 | `EliteDangerous64.exe` | `development` + fixture | — | `eye_draw_snapshot.h`, `flat_projection_recipes.h`, `gpu_pass_profile.cpp` (+5 tools) |
+| `06332CA168B6DA63` | PS | 3156 | `Effects_Win64_SM50.arc` | `development` + fixture | EDBF live | `concourse_cull_core.h`, `flat_projection_recipes.h` (+5 tools) |
+| `074CB657FDBD43E6` | CS | 22868 | `EliteDangerous64.exe` | `development` | — | `flat_compute_model.h` |
+| `095030F27D2C362A` | PS | 1004 | `Effects_Win64_SM50.arc` | `development` | EDBF live | `concourse_cull_core.h`, `flat_projection_recipes.h`, `supercruise_lines.h` (+3 tools) |
+| `098C0764D28FC42C` | PS | 424 | `Effects_Win64_SM50.arc` | `development` | — | `concourse_cull_core.h`, `flat_projection_recipes.h` |
+| `0A80DFD89B15A05B` | PS | 1772 | `Effects_Win64_SM50.arc` | `development` | — | `concourse_cull_core.h`, `flat_projection_recipes.h` |
+| `0EE43D81E394E70C` | VS | 420 | `Effects_Win64_SM50.arc` | `development` | — | `eye_draw_snapshot.h`, `flat_inert_pairs.h`, `flat_projection_recipes.h` (+1 src) (+4 tools) |
+| `1012E00B3CB44469` | VS | 1716 | `EliteDangerous64.exe` | `development` | — | `gui_draw_snapshot.h`, `ui_depth.cpp`, `ui_layer_math.h` |
+| `130FC0A72CE36CDB` | PS | 476 | `Effects2_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h` |
+| `147E748F4CD3AE9A` | PS | 4192 | `Effects_Win64_SM50.arc` | `development` | EDBF live | `eye_draw_snapshot.h`, `flat_runtime.cpp`, `flat_shader_capture.h` (+2 src) |
+| `1A53D2791C12CE92` | PS | 9672 | `EliteDangerous64.exe` | `development` | — | `flat_forward_light_runtime.inl`, `flat_projection_recipes.h` |
+| `1F17BF54DB6EE407` | VS | 3096 | `Effects_Win64_SM50.arc` | `development` + fixture | — | `eye_draw_snapshot.h`, `flat_projection_recipes.h`, `weapons_fire.h` (+4 tools) |
+| `1F3AD1584D7FA3C8` | VS | 1336 | `Effects_Win64_SM50.arc` | `development` | — | `concourse_cull_core.h`, `eye_draw_snapshot.h`, `flat_projection_recipes.h` (+2 src) |
+| `1F64463B15189104` | PS | 5832 | `EliteDangerous64.exe` | `development` | — | `concourse_cull_core.h`, `flat_projection_recipes.h`, `flat_runtime.cpp` |
+| `20F383BBAC05C031` | VS | 332 | `EliteDangerous64.exe` | `development` | — | `flat_mono_frame.h`, `flat_runtime.cpp`, `flat_runtime_model.h` (+4 tools) |
+| `222188632125D14B` | PS | 7836 | `EliteDangerous64.exe` | `development` + fixture | — | `flat_projection_recipes.h` (+1 tools) |
+| `24DE25E496342EB8` | VS | 2688 | `EliteDangerous64.exe` | `development` | — | `flat_forward_light_runtime.inl`, `flat_projection_recipes.h`, `gpu_pass_profile.cpp` |
+| `258B95AC99520C1F` | PS | 180 | `Effects2_Win64_SM50.arc; Effects_Win64_SM50.arc; EliteDangerous64.exe; S1.arc` | `development` + fixture | EDBF live | `flat_inert_pairs.h`, `ui_scene_composites.h` (+7 tools) |
+| `2D037A047171BF3B` | PS | 584 | `Effects_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h` (+2 tools) |
+| `2D78DC3FD2C0C543` | VS | 516 | `EliteDangerous64.exe` | `development` | — | `eye_tonemap_snapshot.h`, `tonemap_admit.h` (+4 tools) |
+| `2DB678B6B558B604` | PS | 5360 | `EliteDangerous64.exe` | `development` | EDBF live | `concourse_cull_core.h`, `flat_projection_recipes.h`, `flat_runtime.cpp` (+3 tools) |
+| `302226F2D8C0938A` | PS | 1748 | `Effects_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h` |
+| `3154942271AD5810` | PS | 1696 | `Effects2_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h` |
+| `33758387B70944A1` | PS | 784 | `Effects_Win64_SM50.arc` | `development` + fixture | — | `flat_projection_recipes.h`, `ui_layer_math.h` (+1 tools) |
+| `37649F54AD53319C` | PS | 14456 | `EliteDangerous64.exe` | PR #396 (`1fc26d2f`) | — | `concourse_cull_core.h` |
+| `381D80284FE236F8` | VS | 584 | `Effects_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h` (+2 tools) |
+| `3BC6B5B66B852BB5` | PS | 880 | `Effects2_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h` |
+| `3F71C89CA34DF25B` | PS | 3800 | `Effects2_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h` |
+| `41E245D488BFE83E` | VS | 536 | `Effects_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h`, `flat_runtime.cpp`, `native_on_foot.cpp` (+4 tools) |
+| `4375B72964F386CD` | PS | 892 | `Effects2_Win64_SM50.arc` | `development` | EDBF live | `engine_velocity_families.h` (+5 tools) |
+| `43CA9F1C0AD2ACFE` | VS | 372 | `EliteDangerous64.exe` | `development` | — | `flat_mono_frame.h`, `flat_ui_layer_math.h` |
+| `46A041BDEB7440CB` | CS | 7392 | `EliteDangerous64.exe` | `development` | — | `flat_compute_capture.cpp`, `flat_compute_model.h` |
+| `46F92DC71BF8DFA5` | PS | 2008 | `Effects2_Win64_SM50.arc` | `development` | — | `eye_draw_snapshot.h`, `flat_camera_probe.h`, `flat_runtime.cpp` (+3 src) |
+| `494506A63091DF8C` | PS | 424 | `Effects_Win64_SM50.arc` | `development` | EDBF live | `flat_camera_probe.h`, `flat_projection_recipes.h`, `flat_runtime_model.h` (+4 tools) |
+| `4D516EF05C68FFA5` | VS | 908 | `Effects_Win64_SM50.arc` | `development` | — | `eye_draw_snapshot.h`, `flat_projection_recipes.h`, `flat_runtime.cpp` (+3 src) |
+| `4EBA794D13603735` | PS | 792 | `Effects2_Win64_SM50.arc` | `development` + fixture | EDBF live | `flat_projection_recipes.h` (+1 tools) |
+| `4EDE4BC9003BE352` | VS | 1168 | `Effects2_Win64_SM50.arc` | `development` (`srv_turret.cpp`) | — | `srv_turret.cpp` |
+| `50364C9D994141D5` | PS | 4792 | `EliteDangerous64.exe` | `development` | EDBF live | `concourse_cull_core.h`, `flat_forward_light_runtime.inl`, `flat_projection_recipes.h` (+4 tools) |
+| `525D47E3D5E2EFF4` | VS | 576 | `Effects_Win64_SM50.arc` | `development` + fixture | — | `flat_inert_pairs.h` (+1 tools) |
+| `53211E8C072CD02E` | VS | 388 | `EliteDangerous64.exe` | `development` | — | `flat_inert_pairs.h` (+4 tools) |
+| `539A4858CE3A3477` | PS | 668 | `Effects_Win64_SM50.arc` | `development` | — | `ui_layer_math.h` |
+| `5453D19B6D362364` | VS | 1384 | `Effects2_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h`, `holo_families.h` (+4 tools) |
+| `593EA04AEB69A3CE` | CS | 20904 | `EliteDangerous64.exe` | `development` | — | `flat_compute_model.h` |
+| `5998146D464F5C0E` | CS | 19288 | `EliteDangerous64.exe` | `development` | — | `flat_compute_capture.cpp`, `flat_compute_model.h`, `flat_projection_recipes.h` (+1 src) |
+| `5A887A688EA10D50` | PS | 984 | `EliteDangerous64.exe` | `development` | EDBF live | `gui_draw_snapshot.h` |
+| `5BCB6B95BE7C0700` | PS | 3972 | `Effects_Win64_SM50.arc` | `development` | EDBF live | `concourse_cull_core.h`, `eye_draw_snapshot.h`, `flat_projection_recipes.h` (+1 src) (+4 tools) |
+| `5D07ACB4D5D5D92A` | PS | 224 | `Effects_Win64_SM50.arc` | `development` | EDBF live | `flat_mono_frame.h` |
+| `5EC48683F6C86A42` | PS | 1908 | `EliteDangerous64.exe` | `development` | — | `ui_layer_math.h` |
+| `63ABD86359B57D01` | PS | 664 | `Effects_Win64_SM50.arc` | `development` | — | `eye_draw_snapshot.h`, `flat_projection_recipes.h`, `ui_depth.cpp` (+3 tools) |
+| `642017A6FEDAE0E8` | VS | 436 | `EliteDangerous64.exe` | `development` | — | `tonemap_admit.h` |
+| `65DAC561B5613454` | PS | 1176 | `Effects_Win64_SM50.arc` | `development` | — | `ui_layer_math.h` |
+| `666EF0C4C616F67E` | VS | 1284 | `EliteDangerous64.exe` | `development` | — | `gui_draw_snapshot.h`, `ui_depth.cpp`, `ui_layer_math.h` |
+| `6C28D59784CC493D` | PS | 824 | `Effects_Win64_SM50.arc` | `development` | — | `ui_layer_math.h` |
+| `6DE70EBBF82FCBE6` | PS | 2188 | `EliteDangerous64.exe` | `development` | — | `flat_ui_layer_math.h` |
+| `6EAA86EFE135B2D4` | PS | 2004 | `Effects_Win64_SM50.arc` | `development` + fixture | — | `concourse_cull_core.h`, `flat_projection_recipes.h`, `flat_runtime.cpp` (+1 src) (+2 tools) |
+| `6EEF165A350DA30F` | PS | 1804 | `Effects2_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h`, `orbital_width.h`, `supercruise_lines.h` (+1 src) (+1 tools) |
+| `6EF82262EB12A037` | PS | 3544 | `Effects_Win64_SM50.arc` | `development` | EDBF live | `concourse_cull_core.h`, `flat_projection_recipes.h`, `flat_runtime.cpp` (+4 tools) |
+| `6F3252AB8579C1E3` | PS | 336 | `Effects_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h` |
+| `6F4B7B60C6C15BBF` | VS | 352 | `EliteDangerous64.exe` | `development` | — | `ui_layer_math.h` |
+| `6FE04AF836BB1DBA` | CS | 1388 | `EliteDangerous64.exe` | `development` | — | `skin_join.h`, `skin_ledger.h` (+1 tools) |
+| `71DD8B8B09060A81` | VS | 640 | `Effects_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h`, `holo_families.h` (+3 tools) |
+| `72BBDA3D4CD3E39B` | PS | 528 | `Effects_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h` (+2 tools) |
+| `76BFC737F1F8CB83` | CS | 3400 | `EliteDangerous64.exe` | `development` | — | `flat_compute_model.h` |
+| `777BF099CBAA7C50` | PS | 10584 | `EliteDangerous64.exe` | `development` | — | `flat_projection_recipes.h` |
+| `7B2A531B72941109` | CS | 340 | `EliteDangerous64.exe` | `development` | — | `skin_ledger.h` |
+| `7CECABDE34FFBE9E` | PS | 3172 | `EliteDangerous64.exe` | `development` | EDBF live | `concourse_cull_core.h`, `flat_deferred_camera.h`, `optimized_station.cpp` (+4 tools) |
+| `7E38A6AA1269C901` | VS | 548 | `EliteDangerous64.exe` | `development` + fixture | — | `flat_deferred_camera.h`, `optimized_station.cpp` (+5 tools) |
+| `7EAC71963E66C5FE` | PS | 14700 | `EliteDangerous64.exe` | `development` + fixture | EDBF live | `flat_inert_pairs.h`, `flat_projection_recipes.h` (+5 tools) |
+| `7ECF7C83FD5AD373` | PS | 1420 | `Effects_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h` |
+| `8085AE8DD1906CDC` | PS | 744 | `Effects2_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h`, `flat_runtime.cpp` |
+| `81812EF97FB4A361` | PS | 3728 | `EliteDangerous64.exe` | `development` + fixture | EDBF live | `concourse_cull_core.h`, `flat_projection_recipes.h` (+5 tools) |
+| `823CC578F5510B24` | CS | 12168 | `EliteDangerous64.exe` | `development` | — | `flat_compute_capture.cpp`, `flat_compute_model.h` |
+| `8289669D93A18C1D` | VS | 2704 | `EliteDangerous64.exe` | `development` | — | `flat_forward_light.h`, `flat_light_payload_capture.h`, `flat_projection_recipes.h` (+1 src) (+4 tools) |
+| `831DF02EBA8AE814` | PS | 808 | `EliteDangerous64.exe` | `development` | EDBF live | `fss_reveal_core.h` |
+| `84965D3C050FB01B` | PS | 1724 | `EliteDangerous64.exe` | `development` | — | `concourse_cull_core.h`, `flat_projection_recipes.h` (+4 tools) |
+| `85565E9261812E2F` | PS | 592 | `Effects_Win64_SM50.arc` | `development` | EDBF live | `ui_depth.cpp`, `ui_layer_math.h` |
+| `855C469156AB997F` | PS | 488 | `Effects_Win64_SM50.arc` | `development` | — | `galaxy_map_ui.h`, `ui_layer_math.h` |
+| `869FFF43E875906E` | PS | 264 | `Effects_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h`, `supercruise_lines.h` (+2 tools) |
+| `8ADB2A81A45E8A4B` | PS | 496 | `Effects_Win64_SM50.arc` | `development` | EDBF live | `ui_depth.cpp`, `ui_layer_math.h` |
+| `8BD7C37ABCEE7E45` | VS | 916 | `Effects_Win64_SM50.arc` | `development` | — | `concourse_cull_core.h`, `eye_draw_snapshot.h`, `flat_projection_recipes.h` (+2 src) |
+| `8DEF46452FA459F5` | PS | 5832 | `Effects_Win64_SM50.arc` | `development` + fixture | — | `concourse_cull_core.h`, `flat_projection_recipes.h`, `ui_depth.cpp` (+4 tools) |
+| `9270C355389DA302` | PS | 1568 | `EliteDangerous64.exe` | `development` | EDBF live | `flat_mono_frame.h` |
+| `92FF8499ED345759` | PS | 2260 | `Effects_Win64_SM50.arc` | `development` | EDBF live | `concourse_cull_core.h`, `flat_projection_recipes.h` |
+| `953C8123AD8DC13B` | VS | 528 | `Effects_Win64_SM50.arc` | `development` | — | `fss_reveal_core.h` |
+| `9611A454527F7FEB` | VS | 1188 | `Effects2_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h`, `holo_families.h`, `srv_turret_math.h` (+4 tools) |
+| `963B52C73B4143AC` | VS | 3208 | `EliteDangerous64.exe` | `development` | — | `eye_draw_snapshot.h`, `flat_forward_light_runtime.inl`, `flat_projection_recipes.h` (+4 tools) |
+| `964221955A9E77E7` | PS | 552 | `Effects_Win64_SM50.arc` | `development` | — | `galaxy_map_ui.h`, `ui_layer_math.h` |
+| `97DBC87FCAA429C4` | PS | 2124 | `Effects_Win64_SM50.arc` | `development` | EDBF live | `concourse_cull_core.h`, `eye_draw_snapshot.h`, `flat_projection_recipes.h` (+1 src) (+4 tools) |
+| `992DE24C01E04A27` | PS | 9568 | `EliteDangerous64.exe` | `development` | — | `flat_projection_recipes.h` |
+| `9FFA5D5E79F04873` | VS | 1012 | `Effects_Win64_SM50.arc` | `development` | — | `concourse_cull_core.h`, `eye_draw_snapshot.h`, `flat_projection_recipes.h` (+1 tools) |
+| `A1B7CFCD0BE7493E` | VS | 2476 | `EliteDangerous64.exe` | `development` | — | `flat_projection_recipes.h`, `flat_runtime.cpp`, `gpu_pass_profile.cpp` (+3 tools) |
+| `A3E5D3FCBC1165F8` | VS | 1728 | `EliteDangerous64.exe` | `development` | — | `gui_draw_snapshot.h`, `ui_depth.cpp`, `ui_layer_math.h` |
+| `A47A3315FFF5E2E4` | VS | 460 | `Effects_Win64_SM50.arc` | `development` | — | `eye_draw_snapshot.h`, `flat_projection_recipes.h`, `supercruise_lines.h` (+2 tools) |
+| `A52ECB960783BB35` | VS | 528 | `EliteDangerous64.exe` | `development` | — | `flat_projection_recipes.h` |
+| `A7339D1F8A5AC0D0` | VS | 2780 | `EliteDangerous64.exe` | `development` | — | `flat_projection_recipes.h` |
+| `A75C1DB6562B8CA7` | PS | 4572 | `Effects_Win64_SM50.arc` | `development` | EDBF live | `concourse_cull_core.h`, `eye_draw_snapshot.h`, `flat_projection_recipes.h` (+1 src) (+3 tools) |
+| `AC3CE66FBAF0FA9A` | PS | 13496 | `EliteDangerous64.exe` | PR #396 (`1fc26d2f`) | EDBF live | `concourse_cull_core.h` |
+| `B11CD77D729C2AEE` | PS | 776 | `Effects2_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h` |
+| `B121A79E457669E8` | VS | 3096 | `EliteDangerous64.exe` | `development` | — | `flat_projection_recipes.h` |
+| `B2DE0A41A4C2B4F5` | PS | 2020 | `Effects2_Win64_SM50.arc` | `development` | — | `concourse_cull_core.h`, `flat_projection_recipes.h` (+1 tools) |
+| `B403F48CB35D9739` | PS | 100 | `Effects2_Win64_SM50.arc; Effects_Win64_SM50.arc; EliteDangerous64.exe` | `development` | EDBF live | `flat_inert_pairs.h`, `flat_projection_recipes.h` (+4 tools) |
+| `B40B0462256E31C2` | PS | 384 | `Effects2_Win64_SM50.arc` | `development` + fixture | EDBF live | `flat_projection_recipes.h`, `native_on_foot_f87.h` (+3 tools) |
+| `B553BB479B7C0B97` | VS | 1964 | `Effects2_Win64_SM50.arc` | `development` + fixture | — | `flat_inert_pairs.h`, `remlok_fix.h`, `visor_axis_math.h` (+1 tools) |
+| `B7790CBFC6554097` | VS | 1828 | `Effects_Win64_SM50.arc` | `development` | — | `eye_draw_snapshot.h`, `flat_projection_recipes.h`, `ui_depth.cpp` (+1 src) (+3 tools) |
+| `B8E727E94D44D891` | CS | 1868 | `EliteDangerous64.exe` | `development` | — | `gpu_pass_profile.cpp` |
+| `B932058F26B76691` | VS | 1240 | `Effects2_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h`, `holo_families.h`, `srv_turret_math.h` (+4 tools) |
+| `B98B140FC83B4448` | PS | 10552 | `EliteDangerous64.exe` | PR #396 (`1fc26d2f`) | — | `concourse_cull_core.h` |
+| `BA65C50BBA1ECCBB` | PS | 4320 | `Effects_Win64_SM50.arc` | `development` | — | `eye_draw_snapshot.h`, `flat_shader_capture.h`, `flat_star_glow_math.h` |
+| `BD801F2FB02522EB` | PS | 1756 | `Effects_Win64_SM50.arc` | `development` | EDBF live | `concourse_cull_core.h`, `eye_draw_snapshot.h`, `flat_projection_recipes.h` (+3 src) (+4 tools) |
+| `BE02244365AD810C` | PS | — | EDHM `t120` override (fixture) | `development` + fixture | — | `flat_projection_recipes.h` (+1 tools) |
+| `BE3EA29C554ABFF3` | PS | 6024 | `Effects2_Win64_SM50.arc` | `development` | EDBF live | `flat_projection_recipes.h` (+3 tools) |
+| `BFD75730622BB17C` | PS | 4256 | `Effects2_Win64_SM50.arc` | `development` | EDBF live | `flat_projection_recipes.h` (+4 tools) |
+| `C0C4E6413DF14E9A` | PS | 748 | `EliteDangerous64.exe` | `development` | EDBF live | `gui_draw_snapshot.h` |
+| `C49F999F7D3C801D` | PS | 8680 | `Effects_Win64_SM50.arc` | `development` | — | `concourse_cull_core.h`, `flat_projection_recipes.h`, `flat_runtime.cpp` (+1 src) (+1 tools) |
+| `C5A5C7E8216CB9AF` | PS | 2028 | `Effects2_Win64_SM50.arc` | `development` | — | `concourse_cull_core.h`, `flat_projection_recipes.h` (+4 tools) |
+| `C5DF9CC943476289` | PS | 896 | `Effects_Win64_SM50.arc` | `development` | — | `concourse_cull_core.h`, `flat_projection_recipes.h`, `weapons_fire.h` (+1 tools) |
+| `C6E6E419DA9F6FAD` | PS | 3868 | `EliteDangerous64.exe` | `development` | EDBF live | `concourse_cull_core.h`, `flat_forward_light.h`, `flat_light_payload_capture.h` (+1 src) (+4 tools) |
+| `C89DD4ED362D743F` | PS | 1152 | `EliteDangerous64.exe` | `development` | — | `flat_ui_layer_math.h` |
+| `CB95394B50D737D6` | PS | 384 | `EliteDangerous64.exe` | `development` | EDBF live | `flat_forward_light.h` (+4 tools) |
+| `CDDFE2157F5654B8` | PS | — | EDHM `t120` override (fixture) | `development` + fixture | — | `flat_projection_recipes.h` (+1 tools) |
+| `CE24A73943632F55` | VS | 2744 | `EliteDangerous64.exe` | `development` | — | `flat_projection_recipes.h`, `flat_runtime.cpp` |
+| `CFA91824129ECBBC` | VS | 332 | `EliteDangerous64.exe` | `development` | — | `flat_inert_pairs.h`, `flat_mono_frame.h`, `flat_runtime.cpp` (+3 src) |
+| `CFE84157BC76E921` | PS | 360 | `Effects2_Win64_SM50.arc` | `development` | — | `eye_draw_snapshot.h`, `motion_vs.h`, `vscreen.cpp` (+1 tools) |
+| `D3891373E13BAD40` | PS | 11544 | `EliteDangerous64.exe` | `development` | — | `flat_projection_recipes.h` |
+| `DB899F4BD577F2E5` | PS | 704 | `Effects_Win64_SM50.arc` | `development` | — | `concourse_cull_core.h`, `eye_draw_snapshot.h`, `flat_runtime.cpp` (+3 src) |
+| `DBF1725726018F52` | PS | 2172 | `Effects_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h`, `supercruise_lines.h` (+1 tools) |
+| `DD371C57C9093BB8` | PS | 5880 | `Effects_Win64_SM50.arc` | `development` | — | `concourse_cull_core.h`, `flat_projection_recipes.h`, `flat_runtime.cpp` (+3 tools) |
+| `DE0E1C56AAE678C5` | PS | 1068 | `EliteDangerous64.exe` | `development` | EDBF live | `gui_draw_snapshot.h` |
+| `DE3602618E7E7F7E` | PS | 1556 | `EliteDangerous64.exe` | `development` | — | `flat_star_glow_math.h` |
+| `DE65BFFF2F12ECC6` | PS | 2944 | `EliteDangerous64.exe` | `development` | EDBF live | `flat_dof_blur_math.h`, `flat_mono_frame.h` |
+| `DED8796049C7BB4A` | PS | 268 | `EliteDangerous64.exe` | `development` | — | `flat_mono_frame.h`, `flat_runtime.cpp`, `flat_runtime_model.h` (+1 src) (+4 tools) |
+| `DEF19B035D5EDEDC` | VS | 332 | `EliteDangerous64.exe; S1.arc` | `development` | — | `flat_forward_light.h`, `flat_runtime.cpp`, `flat_runtime_model.h` (+2 src) (+4 tools) |
+| `DFCBA0EC70B03C9B` | PS | 372 | `EliteDangerous64.exe` | `development` | — | `flat_runtime.cpp`, `flat_runtime_model.h` |
+| `E8948389387DA083` | PS | 3192 | `EliteDangerous64.exe` | `development` | — | `flat_ui_layer_math.h` |
+| `E8FDC0D92EEBA6D7` | VS | 220 | `Effects_Win64_SM50.arc; EliteDangerous64.exe` | `development` | — | `flat_inert_pairs.h`, `flat_mono_frame.h` (+4 tools) |
+| `E904D334BC8B11EA` | VS | 1332 | `Effects_Win64_SM50.arc` | `development` | — | `eye_draw_snapshot.h`, `flat_projection_recipes.h`, `supercruise_lines.h` (+3 tools) |
+| `EB0245DE0BB23BB6` | CS | 8848 | `EliteDangerous64.exe` | `development` | — | `flat_compute_capture.cpp`, `flat_compute_model.h`, `flat_projection_recipes.h` (+1 src) |
+| `EF103A7CB4A8369A` | VS | 512 | `EliteDangerous64.exe` | `development` | — | `intro_curve.h` |
+| `F1FB2EEFB662F3AA` | CS | 9912 | `EliteDangerous64.exe` | `development` | — | `gpu_pass_profile.cpp` |
+| `F7CED6628283EAD1` | CS | 1840 | `EliteDangerous64.exe` | `development` | — | `flat_compute_model.h` |
+| `F8FA801F2CB1E27C` | VS | 616 | `EliteDangerous64.exe` | `development` + fixture | — | `flat_projection_recipes.h`, `native_on_foot.cpp` (+5 tools) |
+| `F9CFC798F21E9AEA` | VS | 452 | `EliteDangerous64.exe` | `development` | — | `flat_mono_frame.h`, `flat_ui_layer_math.h` |
+| `FA7411BF7E4C4088` | PS | 2784 | `Effects2_Win64_SM50.arc` | `development` + fixture | EDBF live | `flat_projection_recipes.h` (+1 tools) |
+| `FC1193AFFC596F74` | VS | 252 | `EliteDangerous64.exe; S1.arc` | `development` + fixture | — | `flat_inert_pairs.h` (+6 tools) |
+| `FCF7BD2896751D96` | VS | 484 | `Effects_Win64_SM50.arc` | PR #396 (`1fc26d2f`) | — | `eye_draw_snapshot.h`, `night_vision.cpp` |
+| `FCFAD73924BF45B9` | PS | 3668 | `EliteDangerous64.exe` | `development` | — | `concourse_cull_core.h`, `flat_inert_pairs.h`, `flat_runtime_model.h` |
+| `FD32C5433BD4C015` | PS | 864 | `Effects2_Win64_SM50.arc` | `development` | — | `flat_projection_recipes.h` |
+| `FEDE6C9825C3828E` | PS | 424 | `Effects_Win64_SM50.arc` | `development` | — | `ui_layer_math.h` |
+| `FEE777E92850B390` | PS | 2244 | `EliteDangerous64.exe` | `development` | — | `flat_mono_frame.h`, `flat_shader_capture.h` |
+
+### Tools-code-only stock unchanged (3 hashes)
+
+| Hash (334925 == 337337) | Stage | Bytes | Source | Confirmed on | Live | `tools/` hits |
+|---|---|---:|---|---|---|---|
+| `8A08FF781272C5F6` | PS | 216 | `Effects_Win64_SM50.arc` | `tools/` + fixture | EDBF live | `flat_domain_admission_tests.h`, `scene.h` |
+| `912477AEF6958379` | PS | 664 | `Effects_Win64_SM50.arc` | `tools/` + fixture | EDBF live | `flat_shader_classifier_tests.h` (also `srv_turret_math.h:22` comment) |
+| `DFED8E1C9E191BEC` | VS | 768 | `EliteDangerous64.exe` | `tools/` | — | `vr_camera_census_test.cpp` |
+
+## Non-stock & remaining open hashes (17 `src/` hashes)
+
+All remaining shader hashes in `src/` at PR #396 (`1fc26d2f`) that are neither
+shifted nor confirmed unchanged (`3` ED-UP self-hashes + `12` pending EDHM
+overrides + `2` unresolved stock radar hashes; see
+`docs/build-337337-shader-hashes.md` for full verification context):
+
+| Hash (`src/` at PR #396) | Category | Status / build-337337 disposition | Primary `src/d3d11/` file |
+|---|---|---|---|
+| `1FBA99C4911D7ACF` | ED-UP self-hash | Dead August-2026 compiled flare VS (`9db31a9c`); not stock | `particle_fix.cpp` |
+| `DB113566B6A59C5B` | ED-UP self-hash | Dead August-2026 compiled plume VS (`6ef98a48`); not stock | `particle_fix.cpp` |
+| `1F8D73118F42ED8B` | ED-UP self-hash | OpenXR skybox HLSL source-string hash (`temporal_shader_build.cpp:1474`) | `native_on_foot.cpp` |
+| `76BF170A625F18E3` | EDHM pending | `c96ccbcb35950166-ps.txt` (radar disc PS; stock rewritten) | `flat_projection_recipes.h` |
+| `02CC981DF36257C3` | EDHM pending | `0f80d300a37639f3-ps.txt` (radar disc PS; stock rewritten) | `flat_projection_recipes.h` |
+| `EC998602427115F3` | EDHM pending | `a555a6cdc80553e3-ps.txt` (hooks `cb2`-shifted `0C8FCDB6 -> 49BD3C06`) | `flat_projection_recipes.h` |
+| `A8570CC2875ECC7C` | EDHM pending | v22.02 `c4f04894e3f6ae79-ps.txt` (`b1` shift predicts `0AB01B903126624A`) | `flat_projection_recipes.h` |
+| `A8A8C196617726EA` | EDHM pending | v22.02/v22.04 `9798f7cba8194a6c-ps.txt` (`b1` shift predicts `8D81E5613F993F0D`) | `flat_projection_recipes.h` |
+| `16F88966C091FC55` | EDHM pending | v22.02 `b4523c39a461fd35-ps.txt` (`b1` shift predicts `DDC8489991D03E62`) | `flat_projection_recipes.h` |
+| `289C3EA6EA3EFAF9` | EDHM pending | `d5838a28179d8e0d-ps.txt` (hooks `cb2`-shifted `F321711C -> 93834CF0`) | `flat_projection_recipes.h` |
+| `0FAE3495E01DE787` | EDHM pending | `2b803276d219086b-ps.txt` (hooks `cb2`-shifted `65861AC3 -> C35DCD93`) | `flat_projection_recipes.h` |
+| `5270C41523EAF95A` | EDHM pending | `b1f29dc866cb17fa-ps.txt` (hooks `cb2`-shifted `1E1C49DC -> 17CAE537`) | `flat_projection_recipes.h` |
+| `4F39912FEED610E2` | EDHM pending | `97e6b9ff825cb157-ps.txt` (hooks `cb2`-shifted `3AD8AABF -> 58EB965B`) | `flat_projection_recipes.h` |
+| `9FDA9FAB05B654BD` | EDHM pending | `5d106a121c0a90bc-ps.txt` (hooks `cb2`-shifted `3B3433E4 -> 1DDF92CA`) | `flat_projection_recipes.h` |
+| `0D4329BDF65DE8F7` | EDHM pending | External 2026-10-15 EDHM tone PS (underlying stock `E8948389` unchanged) | `flat_ui_layer_math.h` |
+| `8C08EB252B0F6095` | Stock open | Radar disc PS paired with `DF3503CD -> 2A6B42C6` (shortlist `109EC520` / `476BFE07`) | `flat_projection_recipes.h`, `srv_turret_math.h` |
+| `F8D8A92E96419901` | Stock open | `kHoloIconCore` VS (shortlist `855D6B41` / `A7D3B388`); needs live capture | `holo_families.h` |
 
 ## Already applied on `development` (230 pairs)
 
@@ -420,3 +611,13 @@ ambiguity):
 | `F7A6E916F14A3B1A` | `A939F527831BDC9B` | 9 | `dump` | Verified (`Effects_Win64_SM50.arc`) |
 | `FC43E42710010343` | `4351BB298DD54DB0` | 4 | `dump` | Verified (`Effects2_Win64_SM50.arc`) |
 | `FD77C2EBFFAC7D9C` | `8DE1C67BA66D0A1F` | 5 | `dump` | Verified (`Effects_Win64_SM50.arc`) |
+
+## Complete game build-337337 stock catalog (8,155 shaders)
+
+For every stock DXBC shader shipped in Elite Dangerous build `2026.12.08.337337`
+— including all `7,702` stock shaders not referenced by ED-UP — see
+[`docs/build-337337-stock-shaders.md`](build-337337-stock-shaders.md)
+(`856` VS, `6,606` PS, `693` CS across `EliteDangerous64.exe`,
+`Effects_Win64_SM50.arc`, `Effects2_Win64_SM50.arc`, `S1.arc`, and
+`PlanetShaders/*.csa`, with byte sizes, `cb1`-reverse status, build-`334925`
+hashes, ED-UP status, and `164` EDBF live sightings).

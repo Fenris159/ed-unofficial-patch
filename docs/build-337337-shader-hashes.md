@@ -48,14 +48,15 @@
     `DF3503CD -> 2A6B42C6`; structural shortlist `109EC520C264F17A` /
     `476BFE0758D13373`) and `F8D8A92E96419901` (`kHoloIconCore` VS; structural
     pair `855D6B4132A573C7` / `A7D3B388586A8A90`).
-- **Scope & lookup (`docs/build-337337-hash-changes.md`):** covers the
-  retarget delta (`290` `src/` shifts: `46` pending + `1` interface rewrite +
-  `13` PR #396 + `230` on `development`; `22` newly confirmed unchanged) — not
-  the `149` hashes already unchanged on PR #396 or all `8,155` stock shaders.
+- **Complete hash lookup:** `docs/build-337337-hash-changes.md` catalogs all
+  `489` ED-UP-referenced hashes (`290` `shader_map`/pending shifts + `7`
+  trace-only + `150` pre-existing & `22` newly confirmed unchanged `src/` +
+  `3` tools-only unchanged + `17` non-stock/open); `docs/build-337337-stock-shaders.md`
+  catalogs all `8,155` stock build-337337 DXBC shaders across the game.
 - **External live corroboration & trace-only addendum:** `164/164` externally
-  reported live 337337 PS hashes and sizes match the stock corpus (`37`
-  already unchanged in `src/`, `0` `src/` gaps) and add `7` trace-only `cb1`
-  PS pairs (`174` unsupported events in `tools/flat_temporal_test/traces/`).
+  reported live 337337 PS hashes and sizes match the stock corpus (`36` active
+  `src/` + `912477AEF6958379` comment/tools already unchanged, `0` `src/` gaps)
+  and add `7` trace-only `cb1` PS pairs (`174` unsupported trace events).
 
 ---
 
@@ -362,10 +363,21 @@ unchanged on 337337 are listed in the unchanged table above.)
 
 ## Trace-only `cb1` remaps and external live corroboration (7 pairs)
 
-This inventory intentionally records the build-337337 retarget delta (shifted
-`src/` pairs and newly resolved entries from `unconfirmed_hashes.txt`), not
-the `149` hashes already confirmed unchanged on `development` / PR #396 or
-all `8,155` stock shaders.
+While `.agents/build-337337/shader_archive_pending.txt` (`46` pairs) and
+`.agents/build-337337/shader_archive_unchanged.txt` (`22` hashes) stay scoped
+to the actionable follow-up code-PR delta, the full reference tables now cover
+every shader hash in ED-UP and in the game:
+
+- `docs/build-337337-hash-changes.md` lists all `489` ED-UP-referenced hashes,
+  including all `150` pre-existing confirmed-unchanged `src/` hashes (`143`
+  stock + `2` EDHM `t120` overrides on `development` + `5` stock confirmed in
+  PR #396 `1fc26d2f`), `3` tools-code-only unchanged hashes, `22` newly
+  confirmed unchanged hashes, `290` `shader_map`/pending shifted pairs, `7`
+  trace-only shifted PS pairs, and all `17` non-stock/open `src/` hashes.
+- `docs/build-337337-stock-shaders.md` catalogs all `8,155` unique stock
+  build-337337 DXBC shaders (`856` VS, `6,606` PS, `693` CS) across
+  `EliteDangerous64.exe`, `Effects_Win64_SM50.arc`, `Effects2_Win64_SM50.arc`,
+  `S1.arc`, and `PlanetShaders/*.csa`.
 
 Cross-checking an external modder's live build-337337 PS capture report
 (`164` hashes: `17` named + `147` additional) against the `8,155`-shader
@@ -377,10 +389,13 @@ stock corpus yields:
 - **Zero production `src/` retarget gaps:** of the `17` named live PS hashes
   (all unchanged on 337337), `9` were already named unchanged in ED-UP `src/`
   before PR #396, `1` (`015EF9349EC097E8`) is confirmed unchanged in PR #396
-  (`1fc26d2f`), and `7` are not referenced by ED-UP. Of the `147` additional
-  live PS hashes, `27` are already named unchanged in ED-UP `src/` (`26` on
-  `development` + `AC3CE66FBAF0FA9A` in PR #396), `5` have tools-only textual
-  references, and `18` appear unchanged in binary replay traces.
+  (`1fc26d2f`), and `7` are not referenced by ED-UP (all `17` are cataloged in
+  `docs/build-337337-stock-shaders.md` with `edbf_live`). Of the `147`
+  additional live PS hashes, `26` are active unchanged `src/` literals (`25`
+  on `development` + `AC3CE66FBAF0FA9A` in PR #396), `1` (`912477AEF6958379`)
+  is named in `src/d3d11/srv_turret_math.h:22` comment and `tools/`, `4` more
+  have tools-only textual references, and `18` appear unchanged in binary
+  replay traces.
 - **Radar live corroboration (non-resolving):** `B22AD6DAB490AB5F` (`1,400`
   bytes, `Effects2_Win64_SM50.arc`, `cb1[91]/cb2[10]`, inputs naming
   `__USER_RADAR_LOCALKEY_*`, unchanged) appears in the reported live PS list,
