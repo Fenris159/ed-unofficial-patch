@@ -343,7 +343,7 @@ unchanged on 337337 are listed in the unchanged table above.)
 | `src/d3d11/flat_projection_recipes.h` | L92 | `76BF170A625F18E3` | `c96ccbcb35950166-ps.txt` (radar disc PS; underlying stock interface rewritten) |
 | `src/d3d11/flat_projection_recipes.h` | L93 | `02CC981DF36257C3` | `0f80d300a37639f3-ps.txt` (radar disc PS; underlying stock interface rewritten) |
 | `src/d3d11/flat_projection_recipes.h` | L154 | `EC998602427115F3` | `a555a6cdc80553e3-ps.txt` (hooks `cb2`-shifted stock `0C8FCDB6A3BECCE6 -> 49BD3C06FF10CF20`) |
-| `src/d3d11/flat_projection_recipes.h` | L392 | `A8570CC2875ECC7C` | v22.02 `c4f04894e3f6ae79-ps.txt` (`b1` shift predicts **`0AB01B903126624A`**, 2 edits; hooks `EA02FAC2 -> F98A4172`, new 3dm `c99fe0e26fbd7976`; v22.04 is `CEB005EBB3BC59D9`) |
+| `src/d3d11/flat_projection_recipes.h` | L392 | `A8570CC2875ECC7C` | v22.02 `c4f04894e3f6ae79-ps.txt` (`b1` shift predicts **`0AB01B903126624A`**, 2 edits; hooks `EA02FAC2 -> F98A4172`, new 3dm `c99fe0e26fb7d976`; v22.04 is `CEB005EBB3BC59D9`) |
 | `src/d3d11/flat_projection_recipes.h` | L392 | `A8A8C196617726EA` | v22.02/v22.04 `9798f7cba8194a6c-ps.txt` (`b1` shift predicts **`8D81E5613F993F0D`**, 2 edits; hooks `E95634B0 -> E6E29EE4`, new 3dm `b8091a679addbe1b`) |
 | `src/d3d11/flat_projection_recipes.h` | L394 | `16F88966C091FC55` | v22.02 `b4523c39a461fd35-ps.txt` (`b1` shift predicts **`DDC8489991D03E62`**, 27 edits; hooks `A2965EC2 -> 2A24AB58`, new 3dm `3e934d97cbcd7307`; v22.04 is `134D967A180B4BE1`) |
 | `src/d3d11/flat_projection_recipes.h` | L397 | `289C3EA6EA3EFAF9` | `d5838a28179d8e0d-ps.txt` (hooks `cb2`-shifted stock `F321711CF47EB970 -> 93834CF07473437C`) |
