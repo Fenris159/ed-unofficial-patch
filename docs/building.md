@@ -65,8 +65,12 @@ fetcher at the SDK's owning location. Read-only `--verify` can use the link.
 `third_party\fsr4` or `EDUP_FSR4_SDK` can supply another copy.
 `EDUP_FSR4_SDK=none` forces a build without it. A build with no SDK still
 succeeds, and `fix.temporal_aa = fsr4` then refuses at run time.
-`python tools\install_edup.py --fsr4` installs the upscaler, loader and licence for
-developer flights.
+`python tools\install_edup.py --fsr4` installs the loader, upscaler,
+frame-generation DLL and licence for developer flights. It refuses an
+incomplete runtime set. `--all` includes the set when built; a build without
+the SDK still installs its other components. `--verify-only --fsr4` checks
+all four files, as does plain `--verify-only` when the effective settings
+select FSR 4 upscaling or flat FSR frame generation.
 
 The full build stages the three DLLs and `AMD-FIDELITYFX-LICENSE.txt` in
 `build\`. Packaging requires all four files for the manual-install ZIP and
