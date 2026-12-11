@@ -50,7 +50,7 @@ import sdk_paths  # noqa: E402
 URL = "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK"
 COMMIT = "7539ae8b6568ad29ed78a753404351daf3b5cca7"  # FidelityFX SDK v2.4.0 (tag v2.4.0, 2026-10-28)
 SDK_VERSION = "2.4.0"
-RUNTIME_VERSION = "FSR 4.1.2"  # amd_fidelityfx_upscaler_dx12.dll FileVersion 4.1.2.4555; the loader is 2.3.0.4555
+RUNTIME_VERSION = "FSR 4.1.2 and Frame Generation 4.0.2"
 FILES = {
     "include/FidelityFX/api/include/ffx_api.h": (
         "Kits/FidelityFX/api/include/ffx_api.h",
@@ -142,7 +142,10 @@ def download_file(source, timeout=300):
 
 
 def check_destination(dest):
-    """Refuse writes through a linked SDK or ancestor, including Windows junctions."""
+    """Resolve trusted parent aliases, but refuse a linked or non-directory SDK leaf."""
+    # System paths such as macOS /var may be links. Resolve only the parent:
+    # resolving the SDK leaf would hide a symlink or Windows junction there.
+    dest = dest.parent.resolve() / dest.name
     for path in (*reversed(dest.parents), dest):
         try:
             info = path.lstat()
@@ -152,9 +155,11 @@ def check_destination(dest):
             raise ValueError("SDK destination crosses a link or reparse point: %s" % path)
         if not stat.S_ISDIR(info.st_mode):
             raise ValueError("SDK destination crosses a non-directory: %s" % path)
+    return dest
 
 
 def fetch(dest, dry_run=False, downloader=download_file):
+    dest = str(check_destination(Path(os.path.abspath(dest))))
     if dry_run:
         print("Would fetch AMD FidelityFX SDK %s (%s) at %s from %s" % (SDK_VERSION, RUNTIME_VERSION, COMMIT, URL))
         for rel, (source, digest) in FILES.items():
@@ -162,8 +167,6 @@ def fetch(dest, dry_run=False, downloader=download_file):
         print("(dry run) no network, directories, or files were touched")
         return 0
 
-    dest = os.path.abspath(dest)
-    check_destination(Path(dest))
     problems = verify(dest, quiet=True)
     if not problems:
         print("FidelityFX SDK already verified at %s" % dest)
@@ -265,6 +268,26 @@ def self_test():
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             code = main(["--verify", dest])
+        return code, output.getvalue()
+
+    def fetch_cli(dest, dry_run=False):
+        output = io.StringIO()
+        with contextlib.ExitStack() as guards:
+            if dry_run:
+                # A rejected plan must be just as read-only as an accepted one.
+                for name in ("os.mkdir", "os.makedirs", "os.replace", "os.rename",
+                             "os.remove", "os.unlink", "os.rmdir",
+                             "tempfile.mkdtemp", "tempfile.mkstemp",
+                             "shutil.copyfile", "shutil.copytree", "shutil.rmtree",
+                             "pathlib.Path.write_bytes", "pathlib.Path.write_text"):
+                    guards.enter_context(mock.patch(name, side_effect=AssertionError("dry-run write: " + name)))
+                network = mock.patch("urllib.request.urlopen", side_effect=AssertionError("dry-run network"))
+            else:
+                network = mock.patch("urllib.request.urlopen", side_effect=lambda req, **_kw: io.BytesIO(responses[req.full_url]))
+            guards.enter_context(network)
+            guards.enter_context(contextlib.redirect_stdout(output))
+            guards.enter_context(contextlib.redirect_stderr(output))
+            code = main(["--dest", str(dest)] + (["--dry-run"] if dry_run else []))
         return code, output.getvalue()
 
     # The production pins: well formed, one source and one destination per file, the licence staged under
@@ -380,30 +403,66 @@ def self_test():
             expect("replacement", code == 0 and not verify(dest, quiet=True) and
                    not os.path.exists(dest + ".fsr4-old"), "a good replacement did not land cleanly")
 
-            # Updating through a link must not replace the link or write into its owner.
-            for route in ("destination", "ancestor"):
+            # The SDK leaf itself must not redirect an upgrade, even below trusted ancestors.
+            for route in ("destination", "dangling"):
                 owner = Path(base, "linked-owner-" + route)
                 owner.mkdir()
                 Path(owner, "LICENSE.txt").write_bytes(b"owner's existing SDK")
                 linked = Path(base, "linked-sdk-" + route)
                 try:
-                    linked.symlink_to(owner, target_is_directory=True)
+                    linked.symlink_to(owner if route == "destination" else owner / "absent", target_is_directory=True)
                 except OSError:
                     print("fetch_fsr4: native link fixture skipped (symlinks unavailable)")
                 else:
-                    linked_dest = linked if route == "destination" else linked / "new-sdk"
-                    output = io.StringIO()
-                    with mock.patch("urllib.request.urlopen", side_effect=lambda req, **_kw: io.BytesIO(responses[req.full_url])), \
-                            contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-                        code = main(["--dest", str(linked_dest)])
-                    expect("linked-destination", code == 2 and "link or reparse point" in output.getvalue(),
-                           "a linked destination or ancestor was not refused")
+                    for dry_run in (False, True):
+                        code, output = fetch_cli(linked, dry_run)
+                        expect("linked-" + route + ("-dry-run" if dry_run else ""),
+                               code == 2 and "link or reparse point" in output,
+                               "a linked SDK leaf was not refused")
                     expect("linked-owner-kept", linked.is_symlink() and
                            sorted(p.name for p in owner.iterdir()) == ["LICENSE.txt"] and
                            (owner / "LICENSE.txt").read_bytes() == b"owner's existing SDK",
                            "fetch changed a link or its owning SDK")
-                    expect("linked-no-backup", not os.path.lexists(str(linked_dest) + ".fsr4-old"),
+                    expect("linked-no-backup", not os.path.lexists(str(linked) + ".fsr4-old"),
                            "fetch left a backup while refusing a linked SDK")
+
+            # Model macOS /var -> /private/var above a default temporary root.
+            real_var = Path(base, "private", "var")
+            real_var.mkdir(parents=True)
+            var_alias = Path(base, "var")
+            try:
+                var_alias.symlink_to(real_var, target_is_directory=True)
+            except OSError:
+                print("fetch_fsr4: trusted ancestor fixture skipped (symlinks unavailable)")
+            else:
+                with tempfile.TemporaryDirectory(prefix="folders-", dir=var_alias) as temp_root:
+                    ancestor_dest = Path(temp_root, "missing-parent", "sdk")
+                    code, output = fetch_cli(ancestor_dest, dry_run=True)
+                    expect("trusted-ancestor-dry-run", code == 0 and not ancestor_dest.parent.exists(),
+                           "a valid plan below a system alias failed or wrote files")
+                    code, output = fetch_cli(ancestor_dest)
+                    expect("trusted-ancestor-fetch", code == 0 and not verify(ancestor_dest, quiet=True),
+                           "a temporary SDK below a trusted linked ancestor did not stage")
+                    expect("trusted-ancestor-kept", var_alias.is_symlink(), "fetch replaced the ancestor alias")
+                    # Canonicalizing the parent must never hide a linked SDK leaf.
+                    linked_leaf = Path(temp_root, "linked-sdk")
+                    linked_leaf.symlink_to(ancestor_dest, target_is_directory=True)
+                    expect("linked-verify", verify_cli(str(linked_leaf))[0] == 0,
+                           "read-only verification refused a valid SDK link")
+                    for dry_run in (False, True):
+                        code, output = fetch_cli(linked_leaf, dry_run)
+                        expect("trusted-ancestor-linked-leaf" + ("-dry-run" if dry_run else ""),
+                               code == 2 and "link or reparse point" in output and linked_leaf.is_symlink(),
+                               "resolving ancestors hid a linked SDK leaf")
+
+            occupied = Path(base, "not-a-directory")
+            occupied.write_bytes(b"keep this file")
+            for invalid in (occupied, occupied / "sdk"):
+                for dry_run in (False, True):
+                    code, output = fetch_cli(invalid, dry_run)
+                    expect("non-directory" + ("-dry-run" if dry_run else ""),
+                           code == 2 and "non-directory" in output and occupied.read_bytes() == b"keep this file",
+                           "an occupied file destination or ancestor was accepted or changed")
 
             # A dangling backup link is occupied too, and must never be replaced.
             blocked = Path(base, "blocked-sdk")
@@ -424,21 +483,44 @@ def self_test():
                        (blocked / "LICENSE.txt").read_bytes() == b"existing SDK",
                        "fetch replaced a dangling backup link or the existing SDK")
 
+            # Failure after moving the old SDK aside restores its exact contents.
+            rollback_dest = Path(base, "rollback-sdk")
+            rollback_dest.mkdir()
+            (rollback_dest / "LICENSE.txt").write_bytes(b"old SDK licence")
+            original_replace = os.replace
+
+            def fail_publish(source, target):
+                if Path(source).name.startswith(".fsr4-publish-"):
+                    raise OSError("fixture publish failure")
+                return original_replace(source, target)
+
+            with mock.patch("os.replace", side_effect=fail_publish):
+                code, output = fetch_cli(rollback_dest)
+            expect("publish-rollback", code == 2 and "fixture publish failure" in output and
+                   rollback_dest.is_dir() and
+                   sorted(p.name for p in rollback_dest.iterdir()) == ["LICENSE.txt"] and
+                   (rollback_dest / "LICENSE.txt").read_bytes() == b"old SDK licence" and
+                   not os.path.lexists(str(rollback_dest) + ".fsr4-old") and
+                   not list(Path(base).glob(".fsr4-publish-*")),
+                   "failed publication changed the old SDK or left a backup/publication directory")
+
             # Exercise Windows junction/reparse metadata even without symlink privileges.
             from types import SimpleNamespace
             original_lstat = Path.lstat
-            for reparse in (Path(dest), Path(dest).parent):
+            # Inject metadata on the physical fixture, also when TMPDIR contains an alias.
+            physical_dest = Path(dest).resolve()
+            for reparse in (physical_dest, physical_dest.parent):
                 def lstat(path, *args, **kwargs):
                     if path == reparse:
                         return SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
                     return original_lstat(path, *args, **kwargs)
 
-                output = io.StringIO()
-                with mock.patch.object(Path, "lstat", lstat), \
-                        contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-                    code = main(["--dest", dest])
-                expect("reparse-destination", code == 2 and "link or reparse point" in output.getvalue(),
-                       "an SDK behind a junction/reparse point was reused")
+                for dry_run in (False, True):
+                    with mock.patch.object(Path, "lstat", lstat):
+                        code, output = fetch_cli(dest, dry_run)
+                    expect("reparse-destination" + ("-dry-run" if dry_run else ""),
+                           code == 2 and "link or reparse point" in output,
+                           "an SDK behind a junction/reparse point was reused")
             sdk_paths.check_fetch_default(default_dest, "fsr4-sdk", expect, main)
             dry_parent = os.path.join(base, "dry-parent")
             dry_dest = os.path.join(dry_parent, "dry")
@@ -463,6 +545,8 @@ def self_test():
             expect("dry-run-cli", code == 0 and not os.path.exists(dry_parent), "--dry-run through main() wrote or fetched")
             expect("dry-run-fg", all("Would stage " + rel in output.getvalue() for rel in (*fg_headers, fg_dll)),
                    "the dry-run plan omits a frame-generation file")
+            expect("dry-run-runtime-versions", "FSR 4.1.2 and Frame Generation 4.0.2" in output.getvalue(),
+                   "the dry-run description omits a staged runtime version")
         finally:
             FILES.clear()
             FILES.update(saved_files)

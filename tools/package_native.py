@@ -1405,7 +1405,7 @@ def self_test():
                        for i in ("fsr4_loader", "fsr4_upscaler", "fsr_fg", "fsr4_license"))
             assert by_id["fsr_fg"]["target"] == {"root": "game", "path": fg_name}
             assert all(entry["path"] != fg_name for entry in bridge["files"])
-            assert not {"fsr4_loader", "fsr4_upscaler", "fsr4_license"} & set(sign_manifest.BRIDGE_ITEM_OF_FILE)
+            assert not {"fsr4_loader", "fsr4_upscaler", "fsr_fg", "fsr4_license"} & set(sign_manifest.BRIDGE_ITEM_OF_FILE)
             lines = []
             assert sign_manifest.verify_directory(dist, allow_unsigned=True, out=lines.append), lines
             assert not sign_manifest.verify_directory(dist, out=lambda line: None), "unsigned dist verified"
