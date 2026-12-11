@@ -20,6 +20,20 @@ BACKEND = "src/d3d11/fsr_fg_backend.cpp"
 UNITS = ("tools/fg_host_test/fg_host_test.cpp", "src/d3d11/fg_host.cpp",
          "src/d3d11/dlss_fg_backend.cpp", BACKEND, "src/d3d11/fidelityfx_runtime.cpp",
          "src/common/config.cpp", "src/common/log.cpp")
+RESIZE_FIXED = '''            const auto result = s.api.destroy(&s.context, nullptr);
+            if (result != FFX_API_RETURN_OK) {
+                // Destruction may have partially changed SDK state. Retain
+                // its descriptors/resources and never configure or retry it.
+                s.drainFailed = true;
+                Fail("resize context destruction", result); return;
+            }
+            if (!MakeContext(desc.Width, desc.Height, desc.Format, why, sizeof(why))) {
+                Fail("resize context creation", 0, why); return;
+            }'''
+RESIZE_ORIGINAL = '''            if (s.api.destroy(&s.context, nullptr) != FFX_API_RETURN_OK ||
+                !MakeContext(desc.Width, desc.Height, desc.Format, why, sizeof(why))) {
+                Fail("resize context", 0); return;
+            }'''
 MUTATIONS = (
     ("origin", CAMERA, "out.position[i] = rows[5][i];", "out.position[i] = 0.f;",
      "physical camera metadata carries", False),
@@ -47,6 +61,14 @@ MUTATIONS = (
     ("coexistence", BACKEND,
      "\n        if (s.context && s.api.destroy(&s.context, nullptr) != FFX_API_RETURN_OK) {\n            state_.release(); return;",
      "\n        if (false) {\n            state_.release(); return;", "FG shutdown releases its contexts while the SR client", True),
+    ("resize-destroy", BACKEND, RESIZE_FIXED, RESIZE_ORIGINAL,
+     "failed resize destroy retains SDK state", True),
+    ("null-user", BACKEND, "!user || !params || !params->commandList", "false || !params || !params->commandList",
+     "null callback user is rejected", True),
+    ("null-params", BACKEND, "!user || !params || !params->commandList", "!user || false || !params->commandList",
+     "null callback params are rejected", True),
+    ("null-command-list", BACKEND, "!user || !params || !params->commandList", "!user || !params || false",
+     "null callback command list is rejected", True),
 )
 
 

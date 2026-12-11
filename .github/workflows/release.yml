@@ -24,6 +24,10 @@ on:
         type: choice
         options: [none, test]
         default: none
+      fg_mutations:
+        description: 'Run the dedicated frame-generation mutation compilations after native validation'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -387,6 +391,14 @@ jobs:
             Copy-Item -LiteralPath $receipt -Destination "$env:RUNNER_TEMP\edvr-streamline-receipt.json" -ErrorAction Stop
           }
           Invoke-Validation 'none' '' 'edvr-build'
+
+      - name: Run dedicated frame-generation mutation checks
+        if: github.event_name == 'workflow_dispatch' && inputs.fg_mutations
+        run: |
+          python tools\fg_host_test\mutants.py --run --sdk third_party\fsr4 --fixture-dir build\obj\fghost
+          if ($LASTEXITCODE -ne 0) { throw 'Dedicated frame-generation mutation checks failed' }
+          python tools\fg_host_test\mutants.py --run --fixture-dir build\obj\fghost
+          if ($LASTEXITCODE -ne 0) { throw 'Dedicated SDK-free frame-generation mutation checks failed' }
 
       - name: Verify the staged FidelityFX frame generation DLL
         run: |

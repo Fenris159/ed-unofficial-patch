@@ -47,17 +47,20 @@ void testFsrRuntimeBoundary() {
     using SetFault = void (*)(FfxFixtureFault);
     using Receipt = void (*)(FfxFixtureReceipt*);
     using Generate = ffxReturnCode_t (*)(ffxDispatchDescFrameGeneration*);
+    using InvalidGenerate = ffxReturnCode_t (*)(ffxDispatchDescFrameGeneration*, uint32_t);
     using Defer = void (*)(ffxDispatchDescFrameGeneration*);
     using Finish = ffxReturnCode_t (*)();
     SetFault fault = nullptr;
     Receipt receipt = nullptr;
     Generate generate = nullptr;
+    InvalidGenerate invalidGenerate = nullptr;
     Defer defer = nullptr;
     Finish finish = nullptr;
     check(loadProc(module, "ffxFixtureFault", fault) && loadProc(module, "ffxFixtureReceipt", receipt) &&
               loadProc(module, "ffxFixtureGenerate", generate) && loadProc(module, "ffxFixtureDefer", defer) &&
-              loadProc(module, "ffxFixtureFinish", finish), "the isolated AMD boundary fixture is loaded");
-    if (!fault || !receipt || !generate || !defer || !finish) return;
+              loadProc(module, "ffxFixtureFinish", finish) && loadProc(module, "ffxFixtureInvalidGenerate", invalidGenerate),
+          "the isolated AMD boundary fixture is loaded");
+    if (!fault || !receipt || !generate || !defer || !finish || !invalidGenerate) return;
 
     HMODULE dxgi = LoadLibraryExW(L"dxgi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     HMODULE d12 = LoadLibraryExW(L"d3d12.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -180,6 +183,15 @@ void testFsrRuntimeBoundary() {
     deferred.header.type = FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATION;
     deferred.commandList = list.Get(); deferred.frameID = 3; deferred.numGeneratedFrames = 1;
     deferred.presentColor = ffxApiGetResourceDX12(color.Get(), FFX_API_RESOURCE_STATE_COMPUTE_READ);
+    check(invalidGenerate(&deferred, 0) == FFX_API_RETURN_ERROR_PARAMETER,
+          "a null callback user is rejected before dereference");
+    check(invalidGenerate(&deferred, 1) == FFX_API_RETURN_ERROR_PARAMETER,
+          "null callback params are rejected before dereference");
+    check(invalidGenerate(&deferred, 2) == FFX_API_RETURN_ERROR_PARAMETER,
+          "a null callback command list is rejected before resource transitions");
+    receipt(&got);
+    check(got.generates == 3 && !fsrFgBackendFailed(*backend),
+          "malformed callback inputs never reach AMD dispatch or invalidate the current prepared frame");
     defer(&deferred);
     fsrFgBackendPause(*backend);
     const bool finished = finish() == FFX_API_RETURN_OK;
@@ -209,6 +221,41 @@ void testFsrRuntimeBoundary() {
     check(otherClient.destroy(&sr, nullptr) == FFX_API_RETURN_OK, "the independent SR context remains usable after FG shutdown");
     receipt(&got);
     check(got.liveContexts == 0, "SR and FG context lifetimes end independently without leaking a drained presenter");
+
+    // Recreation failure remains safely drainable; destruction failure must
+    // retain the unknown SDK state, including the proxy and its descriptors.
+    for (auto resizeFault : {FfxFixtureFault::Create, FfxFixtureFault::Destroy}) {
+        backend = makeFsrFgBackend();
+        const bool started = backend->Prepare(device.Get(), 8, 8, desc.Format, why, sizeof(why)) &&
+            backend->CreatePresenter(window, desc, queue.Get(), factory.Get(), swap.GetAddressOf(), why, sizeof(why)) &&
+            backend->BeginPresentation(why, sizeof(why));
+        check(started, "the resize boundary starts with a valid presenter");
+        if (!started) { swap.Reset(); backend->Shutdown(); break; }
+        check(SUCCEEDED(swap->ResizeBuffers(3, 16, 16, desc.Format, 0)), "the fixture resizes its presenter");
+        FfxFixtureReceipt before; receipt(&before);
+        fault(resizeFault);
+        backend->BeginPresent(6, false);
+        receipt(&got);
+        check(fsrFgBackendFailed(*backend) && got.destroys == before.destroys + 1 &&
+                  got.creates == before.creates + (resizeFault == FfxFixtureFault::Create ? 1u : 0u),
+              "resize failures stop generation and a failed destroy never creates a replacement");
+        const auto failed = got;
+        fault(FfxFixtureFault::None);
+        backend->EndPresent(6, false);
+        fsrFgBackendPause(*backend);
+        swap.Reset();
+        backend->Shutdown();
+        backend.reset();
+        receipt(&got);
+        if (resizeFault == FfxFixtureFault::Destroy) {
+            check(got.configures == failed.configures && got.waits == failed.waits &&
+                      got.destroys == failed.destroys && got.creates == failed.creates && got.liveContexts == 2,
+                  "a failed resize destroy retains SDK state without Configure, draining or another destroy during fallback and shutdown");
+        } else {
+            check(got.configures == failed.configures && got.liveContexts == 0 && got.destroys == failed.destroys + 1,
+                  "a refused resize creation releases the safely drained swap context without configuring a missing FG context");
+        }
+    }
     list->Close();
     list.Reset(); allocator.Reset();
     DestroyWindow(window);

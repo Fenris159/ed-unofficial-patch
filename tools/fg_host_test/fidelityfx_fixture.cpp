@@ -48,6 +48,21 @@ extern "C" __declspec(dllexport) void ffxFixtureReceipt(FfxFixtureReceipt* out) 
 extern "C" __declspec(dllexport) ffxReturnCode_t ffxFixtureGenerate(ffxDispatchDescFrameGeneration* params) {
     return active && active->callback ? active->callback(params, active->user) : FFX_API_RETURN_ERROR;
 }
+// Catch access violations only for deliberately malformed callback inputs, so
+// a missing guard becomes a named failing assertion rather than a rig crash.
+extern "C" __declspec(dllexport) ffxReturnCode_t ffxFixtureInvalidGenerate(
+    ffxDispatchDescFrameGeneration* params, uint32_t invalid) {
+    if (!active || !active->callback) return FFX_API_RETURN_ERROR;
+    __try {
+        if (invalid == 0) return active->callback(params, nullptr);
+        if (invalid == 1) return active->callback(nullptr, active->user);
+        auto missingList = *params;
+        missingList.commandList = nullptr;
+        return active->callback(&missingList, active->user);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return FFX_API_RETURN_ERROR;
+    }
+}
 extern "C" __declspec(dllexport) void ffxFixtureDefer(ffxDispatchDescFrameGeneration* params) {
     deferred = *params;
     pending = true;
@@ -55,6 +70,7 @@ extern "C" __declspec(dllexport) void ffxFixtureDefer(ffxDispatchDescFrameGenera
 extern "C" __declspec(dllexport) ffxReturnCode_t ffxFixtureFinish() { return finishWorker(); }
 
 extern "C" ffxReturnCode_t ffxCreateContext(ffxContext* out, ffxCreateContextDescHeader* desc, const ffxAllocationCallbacks*) {
+    ++receipt.creates;
     *out = nullptr;
     if (fault == FfxFixtureFault::Create) return FFX_API_RETURN_ERROR;
     auto* context = new (std::nothrow) Context;
@@ -81,6 +97,8 @@ extern "C" ffxReturnCode_t ffxCreateContext(ffxContext* out, ffxCreateContextDes
 }
 
 extern "C" ffxReturnCode_t ffxDestroyContext(ffxContext* value, const ffxAllocationCallbacks*) {
+    ++receipt.destroys;
+    if (fault == FfxFixtureFault::Destroy) return FFX_API_RETURN_ERROR;
     auto* context = static_cast<Context*>(*value);
     if (!context) return FFX_API_RETURN_ERROR_PARAMETER;
     if (context == active) active = nullptr;
@@ -109,6 +127,7 @@ extern "C" ffxReturnCode_t ffxQuery(ffxContext* value, ffxQueryDescHeader* desc)
 }
 
 extern "C" ffxReturnCode_t ffxConfigure(ffxContext* value, const ffxConfigureDescHeader* desc) {
+    ++receipt.configures;
     if (fault == FfxFixtureFault::Configure) return FFX_API_RETURN_ERROR;
     if (desc->type == FFX_API_CONFIGURE_DESC_TYPE_FRAMEGENERATION) {
         auto* config = reinterpret_cast<const ffxConfigureDescFrameGeneration*>(desc);
@@ -133,6 +152,7 @@ extern "C" ffxReturnCode_t ffxConfigure(ffxContext* value, const ffxConfigureDes
 
 extern "C" ffxReturnCode_t ffxDispatch(ffxContext* value, const ffxDispatchDescHeader* desc) {
     if (desc->type == FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATIONSWAPCHAIN_WAIT_FOR_PRESENTS_DX12) {
+        ++receipt.waits;
         if (pending) {
             pending = false;
             workerCallback = active->callback;

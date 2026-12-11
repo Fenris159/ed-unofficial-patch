@@ -61,7 +61,7 @@ private:
     bool MakeContext(uint32_t, uint32_t, DXGI_FORMAT, char*, size_t);
     bool Configure(uint32_t, bool, bool);
     bool Drain();
-    void Fail(const char*, uint32_t);
+    void Fail(const char*, uint32_t, const char* = nullptr);
     static ffxReturnCode_t Generate(ffxDispatchDescFrameGeneration*, void*);
 #endif
 };
@@ -106,9 +106,13 @@ struct FsrFgBackend::State {
     ~State() { if (event) CloseHandle(event); }
 };
 
-void FsrFgBackend::Fail(const char* what, uint32_t code) {
-    if (state_ && !state_->failed.exchange(true))
-        Log::get().note("fsr-fg: %s failed (%u); returning to rendered presentation", what, code);
+void FsrFgBackend::Fail(const char* what, uint32_t code, const char* why) {
+    if (state_ && !state_->failed.exchange(true)) {
+        if (why)
+            Log::get().note("fsr-fg: %s failed: %s; returning to rendered presentation", what, why);
+        else
+            Log::get().note("fsr-fg: %s failed (%u); returning to rendered presentation", what, code);
+    }
 }
 
 bool FsrFgBackend::MakeContext(uint32_t width, uint32_t height, DXGI_FORMAT format, char* why, size_t size) {
@@ -308,9 +312,15 @@ void FsrFgBackend::BeginPresent(uint32_t id, bool hasFrame) {
         if (!Drain() || !Configure(id, false, false) || !Drain()) return;
         {
             std::lock_guard<std::recursive_mutex> lock(s.mutex);
-            if (s.api.destroy(&s.context, nullptr) != FFX_API_RETURN_OK ||
-                !MakeContext(desc.Width, desc.Height, desc.Format, why, sizeof(why))) {
-                Fail("resize context", 0); return;
+            const auto result = s.api.destroy(&s.context, nullptr);
+            if (result != FFX_API_RETURN_OK) {
+                // Destruction may have partially changed SDK state. Retain
+                // its descriptors/resources and never configure or retry it.
+                s.drainFailed = true;
+                Fail("resize context destruction", result); return;
+            }
+            if (!MakeContext(desc.Width, desc.Height, desc.Format, why, sizeof(why))) {
+                Fail("resize context creation", 0, why); return;
             }
         }
     }
@@ -369,9 +379,10 @@ void FsrFgBackend::BeginPresent(uint32_t id, bool hasFrame) {
 }
 
 ffxReturnCode_t FsrFgBackend::Generate(ffxDispatchDescFrameGeneration* params, void* user) {
+    if (!user || !params || !params->commandList) return FFX_API_RETURN_ERROR_PARAMETER;
     State& s = *static_cast<State*>(user);
     std::lock_guard<std::recursive_mutex> lock(s.mutex);
-    if (!params || params->frameID != s.currentId || params->numGeneratedFrames != 1 || s.failed.load()) {
+    if (params->frameID != s.currentId || params->numGeneratedFrames != 1 || s.failed.load()) {
         s.failed.store(true);
         return FFX_API_RETURN_ERROR_PARAMETER;
     }

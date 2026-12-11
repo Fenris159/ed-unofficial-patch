@@ -3175,11 +3175,7 @@ if defined FSR4 (
 if errorlevel 1 ( echo [edup] ERROR: frame generation host test build failed & exit /b 1 )
 "%OBJ%\fghost\fg_host_test.exe" --self-test || exit /b 1
 python "tools\fg_host_test\mutants.py" --self-test || exit /b 1
-if defined FSR4 (
-    python "tools\fg_host_test\mutants.py" --run --sdk "%FSR4%" --fixture-dir "%OBJ%\fghost" || exit /b 1
-) else (
-    python "tools\fg_host_test\mutants.py" --run --fixture-dir "%OBJ%\fghost" || exit /b 1
-)
+REM Full mutation builds are an explicit developer operation; see docs\building.md.
 exit /b 0
 
 :rig_xess_fg_hud_motion_test

@@ -2,10 +2,27 @@
 
 ## Status
 
-Implemented for the flat DX12 presenter; native validation and game flights
-are required before review readiness. No AMD, Intel, or NVIDIA hardware
-flight has been performed for this implementation. DLSS-G remains blocked
-by its separate engine timing contract.
+Implemented for the flat DX12 presenter. Native CI passed at the previous
+head `76f47775c2d0fe1884b547f2688ccca56baaf8a4`
+([run 48608874423](https://github.com/characterecho-sean/ed-unofficial-patch/actions/runs/48608874423));
+that receipt does not validate the subsequent review fixes. Current native
+validation is pending. No AMD, Intel, or NVIDIA hardware flight has been
+performed. DLSS-G remains blocked by its separate engine timing contract.
+
+Next flight: flat Borderless, recording exact head SHA, GPU, driver and render
+size. Check offered/refused providers (AMD and NVIDIA), FSR4 SR + FG coexistence,
+HUD-less HOLD/FOLLOW and on-foot menus, resize/fullscreen/device-loss recovery,
+queue failures, and the per-frame drain cost. Preserve the build-verified log
+and observed image/pacing results. These are merge gates, not CI claims.
+
+Temporary keys: none added by this arc. `fix.frame_generation` and
+`fix.frame_generation_multiplier` are the approved settings; the shipped
+selector remains commented. Any diagnostic settings enabled for the flight
+must be recorded and restored afterward. Open hardware hypotheses are provider
+support, image quality, recovery and drain cost; none is ruled out by WARP.
+
+The #363–#367 prerequisites remain unmerged stack scope. Narrow the PR diff
+after they land; their branches and history are retained.
 
 The backend asks AMD's pinned runtime for providers on the actual device,
 creates one of those contexts, and confirms the selected provider. Adapter
@@ -48,6 +65,21 @@ state and input references until process exit rather than freeing GPU work
 in flight. Actual presentation counts use the host's DXGI statistics; the
 requested multiplier is never reported as a measured count.
 [Pinned AMD shutdown contract](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/docs/techniques/frame-interpolation-api.md#shutdown)
+
+A failed resize destruction also retains that state: fallback never configures,
+drains or destroys the uncertain context again. Resize logs the destruction's
+return code or the replacement creation's refusal reason separately. Malformed
+generation callbacks reject null user, parameters and command list before
+dereferencing them.
+
+The 2026-12-11 review fixes passed 106 boundary checks in an ignored copy of
+the rig selecting Wine's default DXGI adapter instead of unavailable WARP,
+with the production backend unchanged and AMD's calls replaced by the fixture.
+Restoring the original resize condition and removing each of the three null
+guards caused the expected failures; the restored baseline passed again.
+This is a local diagnostic receipt, not native Windows/WARP validation or a
+real provider/game flight. The opt-in native mutation operation is described
+in [Building](building.md#dedicated-frame-generation-mutation-checks).
 
 Missing SDK/runtime/provider, refused contexts, rejected inputs and runtime
 errors select rendered presentation or the feeder's plain fallback. Device
