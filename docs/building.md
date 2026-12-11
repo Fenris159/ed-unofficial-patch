@@ -58,9 +58,11 @@ FSR Frame Generation 4.0.2 DLLs. [AMD SDK release notes](https://github.com/GPUO
 
 If verification reports missing frame-generation files, rerun the fetcher for
 that SDK location.
-The fetcher refuses a linked destination or ancestor, including Windows
-junctions. For a worktree that reads a shared SDK through a link, run the
-fetcher at the SDK's owning location. Read-only `--verify` can use the link.
+The fetcher resolves existing parent aliases, including macOS's `/var`, but
+refuses a linked SDK destination, including a Windows junction. Fetch and
+`--dry-run` apply the same destination checks. For a worktree that reads a
+shared SDK through a link, run the fetcher at the SDK's owning location.
+Read-only `--verify` can use the link.
 
 `third_party\fsr4` or `EDUP_FSR4_SDK` can supply another copy.
 `EDUP_FSR4_SDK=none` forces a build without it. A build with no SDK still
