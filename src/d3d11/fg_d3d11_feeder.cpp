@@ -20,8 +20,11 @@
 #ifndef EDVR_HAVE_STREAMLINE
 #define EDVR_HAVE_STREAMLINE 0
 #endif
+#ifndef EDVR_HAVE_FSR4
+#define EDVR_HAVE_FSR4 0
+#endif
 
-#if EDVR_HAVE_XESS || EDVR_HAVE_STREAMLINE
+#if EDVR_HAVE_XESS || EDVR_HAVE_STREAMLINE || EDVR_HAVE_FSR4
 #include <array>
 #include <cmath>
 #include <cstdarg>
@@ -31,6 +34,7 @@
 #include <wrl/client.h>
 #include "d3d11_dx12_bridge.h"
 #include "fg_host.h"
+#include "fg_camera_parameters.h"
 #include "fg_backend_factory.h"
 #include "fg_d3d11_handoff.h"
 #include "flat_compute_readback.h"
@@ -45,7 +49,7 @@ namespace {
 
 std::atomic<FgSessionBackend> g_sessionBackend{FgSessionBackend{}};
 
-#if EDVR_HAVE_XESS || EDVR_HAVE_STREAMLINE
+#if EDVR_HAVE_XESS || EDVR_HAVE_STREAMLINE || EDVR_HAVE_FSR4
 
 constexpr UINT kPlainBuffers = 2;
 constexpr DWORD kGpuWaitMs = 5000;
@@ -895,13 +899,13 @@ void submitToProxy(Bridge& b) {
     if (copied) b.copiedHistory.Submitted(id, renderAccepted, tagsAccepted);
 }
 
-#endif  // EDVR_HAVE_XESS || EDVR_HAVE_STREAMLINE
+#endif  // EDVR_HAVE_XESS || EDVR_HAVE_STREAMLINE || EDVR_HAVE_FSR4
 
 }  // namespace
 
 FgSessionBackend fgD3d11SessionBackend() { return g_sessionBackend.load(std::memory_order_relaxed); }
 
-#if !EDVR_HAVE_XESS && !EDVR_HAVE_STREAMLINE
+#if !EDVR_HAVE_XESS && !EDVR_HAVE_STREAMLINE && !EDVR_HAVE_FSR4
 
 bool fgD3d11HasFeeder() { return false; }
 bool fgD3d11WantsTemporalInputs() { return false; }
@@ -960,7 +964,7 @@ HWND xessFgBeginCreate(IUnknown* device, HWND realWindow, UINT* width, UINT* hei
         Log::get().note("frame generation: not started: the flat anti-aliasing mode %s provides no temporal inputs", mode.c_str());
         return nullptr;
     }
-    FgCandidates candidates{EDVR_HAVE_XESS != 0, true, false};
+    FgCandidates candidates{EDVR_HAVE_XESS != 0, true, EDVR_HAVE_FSR4 != 0};
     char why[320] = "the requested frame generation backend is unavailable";
     const DXGI_FORMAT presenterFormat = proxyFormatFor(format);
     if (presenterFormat == DXGI_FORMAT_UNKNOWN) {
@@ -1244,7 +1248,14 @@ void fgD3d11PublishTemporalInputs(ID3D11DeviceContext* ctx, const FgD3d11Tempora
         b->nativeInputsId = id;
         return;
     }
-    xessFgNoteCamera(frame.camera, frame.frameMs);
+    float rows[6][4];
+    std::memcpy(rows, frame.camera, sizeof(rows));
+    FgCamera camera;
+    std::memcpy(camera.rows, rows, sizeof(camera.rows));
+    camera.frameMs = frame.frameMs;
+    camera.valid = true;
+    camera.parameters = fgCameraParameters(rows);
+    b->host.NoteCamera(camera);
     if (!frame.width || !frame.height || !frame.motion || !frame.depth) return;
     FlatComputeInternalScope internal;
     if (!makeRenderInputs(*b, frame.width, frame.height) || FAILED(waitForSharedWrites(*b))) return;
@@ -1353,6 +1364,6 @@ void xessFgOnFootHudCount(XessFgOnFootHud what, const char* pair) {
     }
 }
 
-#endif  // EDVR_HAVE_XESS
+#endif  // EDVR_HAVE_XESS || EDVR_HAVE_STREAMLINE || EDVR_HAVE_FSR4
 
 }  // namespace edvr

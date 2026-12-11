@@ -10,6 +10,22 @@
 #ifdef _WIN32
 #include "dlss_fg_backend.h"
 #include "fg_host.h"
+#include "fg_camera_parameters.h"
+#include "fsr_fg_backend.h"
+#include "fidelityfx_runtime.h"
+#include "load_proc.h"
+
+#include <cfloat>
+#include <limits>
+#include <wrl/client.h>
+
+#if EDVR_HAVE_FSR4
+#include "fidelityfx_fixture.h"
+#pragma warning(push, 0)
+#include <FidelityFX/framegeneration/include/ffx_framegeneration.h>
+#include <FidelityFX/framegeneration/include/dx12/ffx_api_framegeneration_dx12.h>
+#pragma warning(pop)
+#endif
 
 #include <memory>
 #endif
@@ -54,7 +70,7 @@ void testBackendSelection() {
     check(selectFrameGeneration(dlss, xessOnly) == FgChoice::Off,
           "unsupported explicit DLSS leaves the game on plain presentation");
     check(selectFrameGeneration(settings("fsr", true, 1), xessOnly) == FgChoice::Off,
-          "explicit FSR stays unavailable until its backend is linked");
+          "an unsupported explicit FSR request leaves rendered presentation");
     const FgRequest automatic = settings("auto", false, 1, 4);
     check(automatic.generatedFrames == 3 && selectFrameGeneration(automatic, all) == FgChoice::Dlss,
           "Auto requests three generated frames and prefers supported DLSS");
@@ -318,6 +334,7 @@ void testDlssFailOpen() {
           "failed preparation releases its lease without detaching an unattached callback");
 #endif
 }
+#include "fsr_fg_cases.h"
 #endif
 
 }  // namespace
@@ -339,6 +356,11 @@ int main(int argc, char** argv) {
     testBackendRollback();
     testIsolatedFactories();
     testDlssFailOpen();
+    testFsrCamera();
+    testFsrFailOpen();
+#if EDVR_HAVE_FSR4
+    testFsrRuntimeBoundary();
+#endif
 #if defined(EDVR_FG_TEST) && EDVR_HAVE_STREAMLINE
     testSleepFault();
     testMissingCorrelation();
