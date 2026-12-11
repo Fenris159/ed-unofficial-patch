@@ -131,6 +131,13 @@ def read_payload():
 def check_destination(dest):
     # Existing ancestors are trusted (macOS /var is linked). Inspect the SDK
     # folder itself without following links, including Windows junctions.
+    for ancestor in reversed(dest.parents):
+        try:
+            info = ancestor.stat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISDIR(info.st_mode):
+            raise ValueError(f"SDK destination crosses a non-directory: {ancestor}")
     try:
         info = dest.lstat()
     except FileNotFoundError:
@@ -313,9 +320,18 @@ def self_test():
 
         def test_reject_non_directory_destination_without_writes(self):
             self.dest.write_bytes(b"existing user data")
+            original_lstat = Path.lstat
+
+            def missing_child(path, *args, **kwargs):
+                # The child error may not identify its non-directory ancestor.
+                if path == self.dest / "sdk":
+                    raise FileNotFoundError(str(path))
+                return original_lstat(path, *args, **kwargs)
+
             with mock.patch.object(tempfile, "TemporaryFile", side_effect=AssertionError("unexpected temp file")), \
                  mock.patch.object(Path, "mkdir", side_effect=AssertionError("unexpected directory creation")), \
-                 mock.patch.object(Path, "open", side_effect=AssertionError("unexpected file access")):
+                 mock.patch.object(Path, "open", side_effect=AssertionError("unexpected file access")), \
+                 mock.patch.object(Path, "lstat", missing_child):
                 for dest in (self.dest, self.dest / "sdk"):
                     for mode in ([], ["--dry-run"]):
                         with self.subTest(dest=dest, mode=mode):
