@@ -129,16 +129,16 @@ def read_payload():
 
 
 def check_destination(dest):
-    # Do not write through a linked SDK folder or ancestor, including Windows junctions.
-    for path in (*reversed(dest.parents), dest):
-        try:
-            info = path.lstat()
-        except FileNotFoundError:
-            continue
-        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-            raise ValueError(f"SDK destination crosses a link or reparse point: {path}")
-        if not stat.S_ISDIR(info.st_mode):
-            raise ValueError(f"SDK destination crosses a non-directory: {path}")
+    # Existing ancestors are trusted (macOS /var is linked). Inspect the SDK
+    # folder itself without following links, including Windows junctions.
+    try:
+        info = dest.lstat()
+    except FileNotFoundError:
+        return
+    if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise ValueError(f"SDK destination is a link or reparse point: {dest}")
+    if not stat.S_ISDIR(info.st_mode):
+        raise ValueError(f"SDK destination is a non-directory: {dest}")
 
 
 def fetch(dest):
@@ -258,7 +258,7 @@ def self_test():
                                              "ARCHIVE_SHA256": archive_pin or hashlib.sha256(data).hexdigest()}):
                 return self.run_cli(["--dest", str(self.dest)], code)
 
-        def test_fetch_verify_and_reuse(self):
+        def test_fetch_under_default_temp_verify_and_reuse(self):
             self.files["extra.dll"] = b"not part of the SDK subset"
             self.fetch_archive(0)
             installed = {path.relative_to(self.dest).as_posix(): path.read_bytes()
@@ -267,6 +267,54 @@ def self_test():
             self.urlopen.side_effect = AssertionError("verified caches must be reused")
             self.run_cli(["--verify", str(self.dest)], 0)
             self.run_cli(["--dest", str(self.dest)], 0)
+
+        def link_directory(self, link, target):
+            try:
+                link.symlink_to(target, target_is_directory=True)
+            except (OSError, NotImplementedError) as error:
+                self.skipTest(f"directory symlinks unavailable: {error}")
+
+        def test_fetch_under_linked_temp_ancestor_and_dry_run(self):
+            real_parent = self.dest.parent / "real temp"
+            real_parent.mkdir()
+            linked_parent = self.dest.parent / "linked temp"
+            self.link_directory(linked_parent, real_parent)
+            with tempfile.TemporaryDirectory(dir=linked_parent) as base:
+                root = Path(base)
+                self.dest = root / "missing parent" / "test sdk"
+                with mock.patch.object(tempfile, "TemporaryFile", side_effect=AssertionError("unexpected temp file")):
+                    self.run_cli(["--dest", str(self.dest), "--dry-run"], 0)
+                self.assertEqual(list(root.iterdir()), [])
+                self.fetch_archive(0)
+                self.assertEqual((self.dest / marker).read_bytes(), header)
+                self.assertEqual((self.dest / dll).read_bytes(), self.x64)
+                self.run_cli(["--verify", str(self.dest)], 0)
+                self.urlopen.side_effect = AssertionError("verified caches must be reused")
+                self.run_cli(["--dest", str(self.dest)], 0)
+
+        def test_reject_linked_destination_and_preserve_target(self):
+            self.fetch_archive(0)
+            target = self.dest.parent / "existing sdk"
+            self.dest.rename(target)
+            self.urlopen.side_effect = AssertionError("linked destinations must not download")
+            for linked_target in (target, self.dest.parent / "missing sdk"):
+                with self.subTest(target=linked_target.name):
+                    self.link_directory(self.dest, linked_target)
+                    try:
+                        self.assertIn("link or reparse point", self.run_cli(["--dest", str(self.dest)], 2))
+                        self.assertTrue(self.dest.is_symlink())
+                    finally:
+                        self.dest.unlink()
+            self.assertEqual((target / marker).read_bytes(), header)
+            self.assertEqual((target / dll).read_bytes(), self.x64)
+            self.assertFalse((self.dest.parent / "missing sdk").exists())
+
+        def test_reject_non_directory_destination_without_writes(self):
+            self.dest.write_bytes(b"existing user data")
+            with mock.patch.object(tempfile, "TemporaryFile", side_effect=AssertionError("unexpected temp file")):
+                self.assertIn("non-directory", self.run_cli(["--dest", str(self.dest)], 2))
+            self.assertEqual(self.dest.read_bytes(), b"existing user data")
+            self.assertEqual(list(self.dest.parent.iterdir()), [self.dest])
 
         def test_reject_unpinned_archive_before_writing(self):
             self.assertIn("archive size or SHA-256", self.fetch_archive(2, archive_pin="0" * 64))
