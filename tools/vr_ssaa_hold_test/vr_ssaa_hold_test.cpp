@@ -204,6 +204,15 @@ void decideCases() {
 
 void flatScaleCases() {
     using namespace edvr::ssaahold;
+    check(std::strcmp(copyOutcomeText(0, -0.5f, false), "flat render scale refused by runtime bounds") == 0,
+          "a bounds refusal reports no failed write");
+    check(std::strcmp(copyOutcomeText(0, -0.5f, true), "flat render scale write FAILED") == 0,
+          "a failed flat write reports a write failure");
+    check(std::strcmp(copyOutcomeText(0, 0.5f, true), "applied flat render scale") == 0 &&
+          std::strcmp(copyOutcomeText(0, 0.0f, true), "wrote nothing (the sizing pass reads the copied value)") == 0 &&
+          std::strcmp(copyOutcomeText(1, 0.0f, true), "wrote 1.0") == 0 &&
+          std::strcmp(copyOutcomeText(-1, 0.0f, true), "write FAILED") == 0,
+          "applied, released and VR write outcomes retain their descriptions");
     const auto configuredValue = [](const char* preset) { return flatRenderScaleValue(parseFlatRenderScale(preset), true, 0.75f); };
     check(same(configuredValue("native"), 1.0f), "flat Native renders at display scale");
     check(same(configuredValue("quality"), 0.6666667f), "flat Quality renders at two thirds");

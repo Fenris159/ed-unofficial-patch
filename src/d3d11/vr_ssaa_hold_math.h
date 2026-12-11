@@ -21,6 +21,13 @@ constexpr float kHeldValue = 1.0f;
 enum class FlatRenderScale { Game, Native, Quality, Balanced, Performance, UltraPerformance };
 enum class FlatScaleCopyRoute { Game, ActiveFlat, IncomingFlat };
 
+// Describe the copy outcome without calling a bounds refusal a failed write.
+inline const char* copyOutcomeText(int wrote, float flatResult, bool flatBoundsFit) {
+    return wrote == 1 ? "wrote 1.0" : wrote < 0 ? "write FAILED" : flatResult > 0.0f ? "applied flat render scale" :
+           flatResult < 0.0f && !flatBoundsFit ? "flat render scale refused by runtime bounds" :
+           flatResult < 0.0f ? "flat render scale write FAILED" : "wrote nothing (the sizing pass reads the copied value)";
+}
+
 // Cobra converts the scale to pixel dimensions. Quality and Ultra Performance
 // use the exact fractions behind the nominal 0.67x and 0.33x labels.
 // A zero ratio leaves the game's Supersampling in control.

@@ -644,7 +644,7 @@ void vrSsaaHoldAfterCopy(uintptr_t ctx) {
     const uint32_t bits = haveCopied ? bitsOf(copied) : kNoneBits;
     const uint32_t key = (allowed ? 1u : 0u) | (live ? 2u : 0u) | (arriving ? 4u : 0u) | (wrote == 1 ? 8u : wrote < 0 ? 16u : 0u) |
                          (profileAllows ? 32u : 0u) | (modeKnown ? 64u : 0u) | (modeRose ? 128u : 0u) | ((blockMode & 0x7u) << 8) |
-                         (flatResult > 0.0f ? 2048u : flatResult < 0.0f ? 4096u : 0u);
+                         (flatResult > 0.0f ? 2048u : flatResult < 0.0f ? 4096u : 0u) | (!flatBoundsFit ? 8192u : 0u);
     if (g_copyLines.load(std::memory_order_relaxed) < 64 &&
         (call <= 6 || key != g_copyLastKey.load(std::memory_order_relaxed) || bits != g_copyLastBits.load(std::memory_order_relaxed))) {
         g_copyLastKey.store(key, std::memory_order_relaxed);
@@ -658,8 +658,7 @@ void vrSsaaHoldAfterCopy(uintptr_t ctx) {
                         "%d), VR live %d; copied %s, %s; ctx 0x%llX",
                         call, vrSsaaGateFrame(), runtimeProfileName(), modeText, allowed ? 1 : 0, profileAllows ? 1 : 0, arriving ? 1 : 0,
                         live ? 1 : 0, copiedText,
-                        wrote == 1 ? "wrote 1.0" : wrote < 0 ? "write FAILED" : flatResult > 0.0f ? "applied flat render scale" :
-                        flatResult < 0.0f ? "flat render scale write FAILED" : "wrote nothing (the sizing pass reads the copied value)",
+                        ssaahold::copyOutcomeText(wrote, flatResult, flatBoundsFit),
                         static_cast<unsigned long long>(ctx));
     }
     logCopyBlockChange(ctx, call);
