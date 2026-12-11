@@ -19,7 +19,7 @@
   - Needs Elite's Borderless or Windowed mode: exclusive fullscreen presents
     without generating, and the panel hint and the log say so.
   - The bridge is made at swap-chain creation with Frame generation and
-    temporal AA on. Cross-upscaler flights are pending.
+    temporal AA on. Cross-upscaler flights remain pending (2026-12-11).
 - **Fixed, F4 (flights 1-2):** XeSS-FG misplaced the strip a turn brings into
   view, because the prep wrote zero motion for pixels whose previous position
   was off screen.
@@ -69,7 +69,11 @@
   one table the installer, the packages and the launcher's schema-2 manifest
   are written from. Both are in the XeSS zip as flat-only `owned` files.
   The installer stages them with the Intel license notices.
-- **The bridge (`src/d3d11/xess_fg.cpp`):**
+- **The bridge (`src/d3d11/fg_d3d11_feeder.cpp` and
+  `src/d3d11/fg_host.cpp`, with `src/d3d11/xess_fg.cpp` as the Intel backend):**
+  - The feeder owns D3D11 texture handoff, the hidden window and the plain
+    fallback. The host owns the proxy presenter, frame admission and
+    HOLD/FOLLOW policy; the Intel backend owns XeSS-FG and XeLL calls.
   - On a flat launch with the key on, Elite's D3D11 swap chain is made on a
     hidden EDVR window and never presented.
   - An XeSS-FG proxy swap chain (D3D12, flip discard, 3 buffers, tearing where
