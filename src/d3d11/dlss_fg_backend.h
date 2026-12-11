@@ -5,6 +5,13 @@
 
 #include "dlss_fg_timing.h"
 
+#if defined(EDVR_FG_TEST) && EDVR_HAVE_STREAMLINE
+#include <sl.h>
+#include <sl_dlss_g.h>
+#include <sl_pcl.h>
+#include <sl_reflex.h>
+#endif
+
 namespace edvr {
 
 class IFgBackend;
@@ -37,6 +44,8 @@ public:
     virtual bool Attach(void*, Emit, uint32_t pingMessage) noexcept = 0;
     virtual void Detach() noexcept = 0;
     virtual void Release(bool runtimeStopped) noexcept = 0;
+    // False means this output has no correlated game frame (for example,
+    // loading). It disables that Present without ending the timing lease.
     virtual bool Frame(uint32_t hostFrame, DlssFgFrame&) noexcept = 0;
 };
 
@@ -44,5 +53,21 @@ std::unique_ptr<IFgBackend> makeDlssFgBackend(IDlssFgFrameSource* source);
 const char* dlssFgUnavailableReason(const IDlssFgFrameSource* source);
 bool dlssFgBackendFailed(const IFgBackend&);
 void dlssFgBackendPause(IFgBackend&);
+
+#if defined(EDVR_FG_TEST) && EDVR_HAVE_STREAMLINE
+// SDK boundary injection for the host rig; absent from production builds.
+struct DlssFgTestApi {
+    PFun_slGetNewFrameToken* token;
+    PFun_slReflexSleep* sleep;
+    PFun_slPCLSetMarker* marker;
+    PFun_slDLSSGSetOptions* options;
+    PFun_slDLSSGGetState* state;
+    PFun_slReflexSetOptions* reflex;
+    PFun_slPCLGetState* pcl;
+    PFun_slSetConstants* constants;
+    PFun_slSetTagForFrame* tag;
+};
+std::unique_ptr<IFgBackend> makeDlssFgBackendForTest(IDlssFgFrameSource*, const DlssFgTestApi&);
+#endif
 
 }  // namespace edvr

@@ -44,6 +44,9 @@ struct RestartInput {
 
 inline const ConditionalRestartEntry* conditionalRestartFor(const char* section, const char* key) {
   if (!section || !key) return nullptr;
+  // Both config schemas use the same conditional rules for a XeSS session.
+  if (std::strcmp(key, "frame_generation") == 0) key = "xess_frame_generation";
+  else if (std::strcmp(key, "frame_generation_multiplier") == 0) key = "xess_generated_frames";
   for (const ConditionalRestartEntry& e : kConditionalRestarts)
     if (std::strcmp(e.section, section) == 0 && std::strcmp(e.key, key) == 0) return &e;
   return nullptr;

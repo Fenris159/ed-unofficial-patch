@@ -3167,7 +3167,7 @@ if defined FSR4 (
     if errorlevel 1 ( echo [edup] ERROR: AMD boundary fixture staging failed & exit /b 1 )
 )
 %CC% /nologo /O2 /MT /std:c++17 /EHsc /W4 /DWIN32_LEAN_AND_MEAN /DNOMINMAX ^
-    /D_CRT_SECURE_NO_WARNINGS %STREAMLINEFLAGS% %FSR4FLAGS% /I"src\d3d11" /Fo"%OBJ%\fghost\\" ^
+    /D_CRT_SECURE_NO_WARNINGS /DEDVR_FG_TEST=1 %STREAMLINEFLAGS% %FSR4FLAGS% /I"src\d3d11" /Fo"%OBJ%\fghost\\" ^
     /Fe"%OBJ%\fghost\fg_host_test.exe" "tools\fg_host_test\fg_host_test.cpp" ^
     "src\d3d11\fg_host.cpp" "src\d3d11\dlss_fg_backend.cpp" ^
     "src\d3d11\fsr_fg_backend.cpp" "src\d3d11\fidelityfx_runtime.cpp" "src\common\config.cpp" "src\common\log.cpp" ^

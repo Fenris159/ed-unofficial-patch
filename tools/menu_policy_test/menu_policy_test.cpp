@@ -8,6 +8,7 @@
 #include <cstring>
 #include <string>
 #include "../../src/common/flat_profile_keys.h"
+#include "../../src/common/frame_generation_policy.h"
 #include "../../src/d3d11/flat_notice_queue.h"
 #include "../../src/d3d11/menu_flat_status.h"
 #include "../../src/d3d11/menu_flat_rows.h"
@@ -394,6 +395,32 @@ const char* const kFrames = "xess_generated_frames";
 const char* const kAa = "temporal_aa";
 
 void frameGenerationRows() {
+    check(frameGenerationFramesOptionEnabled("frame_generation_multiplier", 2, 1) &&
+          !frameGenerationFramesOptionEnabled("frame_generation_multiplier", 3, 1) &&
+          !frameGenerationFramesOptionEnabled("frame_generation_multiplier", 4, 1) &&
+          frameGenerationFramesShown("frame_generation_multiplier", 4, 1) == 2,
+          "a one-generated-frame runtime offers and shows only the 2x total multiplier");
+    check(frameGenerationFramesOptionEnabled("frame_generation_multiplier", 4, 3) &&
+          frameGenerationFramesShown("frame_generation_multiplier", 4, 3) == 4 &&
+          frameGenerationFramesOptionEnabled("frame_generation_multiplier", 4, 0) &&
+          frameGenerationFramesShown("frame_generation_multiplier", 4, 0) == 4,
+          "a 4x-capable or unqueried runtime retains the requested total multiplier");
+    check(frameGenerationUsesXess(FgChoice::Auto, FgChoice::Xess),
+          "Auto resolved to XeSS retains the XeSS restart, fullscreen and debug routes");
+    check(!frameGenerationUsesXess(FgChoice::Auto, FgChoice::Dlss) &&
+          !frameGenerationUsesXess(FgChoice::Auto, FgChoice::Fsr) &&
+          !frameGenerationUsesXess(FgChoice::Dlss, FgChoice::Xess) &&
+          !frameGenerationUsesXess(FgChoice::Off, FgChoice::Xess),
+          "other backend choices never claim XeSS-specific hints");
+    check(aaDependentRowHidden("frame_generation_multiplier", "off", true),
+          "AA Off hides the new frame multiplier in both settings panels");
+    RestartInput automatic = base();
+    automatic.fgOn = frameGenerationUsesXess(FgChoice::Auto, FgChoice::Xess);
+    automatic.bridged = true;
+    automatic.problemPresent = true;
+    check(conditionalRestartState(automatic, "fix", "frame_generation") == RestartState::Stopped &&
+          conditionalRestartState(automatic, "fix", "frame_generation_multiplier") == RestartState::Stopped,
+          "an Auto XeSS session fault marks the shared selector and multiplier stopped");
     check(!aaDependentRowHidden(kToggle, "fsr4", true) && !aaDependentRowHidden(kFrames, "fsr4", true) &&
           !xessFgToggleRowDim(true, temporalModeEnabled("fsr4")),
           "FSR 4 can configure XeSS Frame Generation and its multiplier");

@@ -5,6 +5,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 #ifdef _WIN32
 #include "dlss_fg_backend.h"
@@ -40,6 +41,8 @@ void check(bool ok, const char* what) {
     ++failures;
     std::printf("FAIL: %s\n", what);
 }
+
+#include "dlss_boundary_tests.h"
 
 FgRequest settings(const char* selector, bool legacyOn, int legacyFrames, int multiplier = 0) {
     return readFrameGeneration(
@@ -132,6 +135,22 @@ void testCurrentFrameSources() {
     check(!sources.ComposedUi(14), "a current UI texture without current HUD-less color is cleared");
     sources.hudlessId = 15;
     check(sources.HasHudless(15) && !sources.ComposedUi(15), "current HUD-less color without a current UI texture uses empty UI");
+}
+
+void testCopiedInputHistory() {
+    FgCopiedInputHistory history;
+    check(history.NeedsReset(7), "the first copied frame resets history");
+    history.Submitted(7, true, true);
+    check(!history.NeedsReset(8), "accepted render and presentation inputs preserve sequential history");
+    history.Submitted(8, false, true);
+    check(history.NeedsReset(9), "rejected motion and depth force reset despite accepted presentation tags");
+    history.Submitted(9, true, true);
+    history.Submitted(10, true, false);
+    check(history.NeedsReset(11), "rejected presentation tags also force reset");
+    history.Submitted(11, true, true);
+    check(!history.NeedsReset(12) && history.NeedsReset(13), "history recovers after acceptance but not across a gap");
+    history.Clear();
+    check(history.NeedsReset(12), "resize clears copied-input history");
 }
 
 void testFallback() {
@@ -278,6 +297,16 @@ public:
     bool timingOwned = true;
 };
 
+class UnattachedTimingOwner final : public IDlssFgFrameSource {
+public:
+    bool AcquireFlatTiming() noexcept override { return true; }
+    bool Attach(void*, Emit, uint32_t) noexcept override { return false; }
+    void Detach() noexcept override { ++detaches; }
+    void Release(bool stopped) noexcept override { if (stopped) ++releases; }
+    bool Frame(uint32_t, DlssFgFrame&) noexcept override { return false; }
+    unsigned detaches = 0, releases = 0;
+};
+
 void testDlssFailOpen() {
     const HMODULE before = GetModuleHandleW(L"sl.interposer.dll");
     char why[200] = "";
@@ -295,6 +324,15 @@ void testDlssFailOpen() {
 #endif
     check(!prepared && owner.timingOwned && GetModuleHandleW(L"sl.interposer.dll") == before,
           "a refused session preserves the current Reflex/PCL owner and loads no interposer");
+#if defined(EDVR_HAVE_STREAMLINE) && EDVR_HAVE_STREAMLINE
+    UnattachedTimingOwner unattached;
+    auto invalid = makeDlssFgBackend(&unattached);
+    check(!invalid->Prepare(nullptr, 8, 8, DXGI_FORMAT_R8G8B8A8_UNORM, why, sizeof(why)),
+          "invalid presenter refuses initialization after acquiring timing");
+    invalid->Shutdown();
+    check(unattached.detaches == 0 && unattached.releases == 1,
+          "failed preparation releases its lease without detaching an unattached callback");
+#endif
 }
 #include "fsr_fg_cases.h"
 #endif
@@ -310,6 +348,7 @@ int main(int argc, char** argv) {
     testBackendSelection();
     testDlssTiming();
     testCurrentFrameSources();
+    testCopiedInputHistory();
     testDroppedFrameHistory();
     testFallback();
     testHandoff();
@@ -321,6 +360,10 @@ int main(int argc, char** argv) {
     testFsrFailOpen();
 #if EDVR_HAVE_FSR4
     testFsrRuntimeBoundary();
+#endif
+#if defined(EDVR_FG_TEST) && EDVR_HAVE_STREAMLINE
+    testSleepFault();
+    testMissingCorrelation();
 #endif
 #endif
     std::printf("fg_host_test: %u checks, %u failed\n", checks, failures);

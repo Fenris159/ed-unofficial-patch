@@ -81,6 +81,12 @@ This is a local diagnostic receipt, not native Windows/WARP validation or a
 real provider/game flight. The opt-in native mutation operation is described
 in [Building](building.md#dedicated-frame-generation-mutation-checks).
 
+After integrating the completed prerequisite review fixes, the same local
+adapter substitution passed 112 checks with AMD enabled and 125 with AMD and
+Streamline enabled, including both backends' boundary regressions. The
+SDK-disabled MSVC/Wine rig passed 69 checks. These remain diagnostic receipts;
+native validation and the next-flight checklist above are still required.
+
 Missing SDK/runtime/provider, refused contexts, rejected inputs and runtime
 errors select rendered presentation or the feeder's plain fallback. Device
 loss and failed GPU drains still need hardware failure testing. The native

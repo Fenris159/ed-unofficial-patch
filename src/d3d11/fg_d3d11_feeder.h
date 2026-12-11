@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include "../common/frame_generation_policy.h"
 
 #include "fg_hud_motion.h"
 
@@ -103,6 +104,13 @@ using XessFgShipPose = FgHudPose;
 bool xessFgHudFollows(const XessFgShipPose& ship);
 
 bool fgD3d11HasFeeder();
+
+struct FgSessionBackend {
+    FgChoice choice = FgChoice::Off;
+    uint32_t maxGeneratedFrames = 0;
+};
+// Last installed session backend and its limit, published together for menus.
+FgSessionBackend fgD3d11SessionBackend();
 
 // The flat resolver keeps offscreen motion only when the feeder can use it.
 bool fgD3d11WantsTemporalInputs();
