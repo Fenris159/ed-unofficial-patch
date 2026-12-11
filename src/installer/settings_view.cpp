@@ -176,13 +176,15 @@ void rebuildItems(List* list) {
         else if (isVscreenKey(*r.def, "xess_frame_generation"))
             fgOn = _stricmp(effectiveValue(r).c_str(), "on") == 0;
     }
+    fgOn = edvr::frameGenerationChoice(fgSelector, fgOn) != edvr::FgChoice::Off;
 
     for (size_t i = 0; i < rows.size(); ++i) {
         if (!matches(rows[i], needle)) continue;
         const SettingDef& def = *rows[i].def;
         if (edvr::frameGenerationRowHidden(std::string(def.section) + "." + def.key, fgSelector)) continue;
         if (rows[i].def && aaDependentRowHidden(rows[i].def->key, aaHeld.c_str(), fgOn)) continue;
-        if (rows[i].def && isVscreenKey(*rows[i].def, "xess_frame_generation") && !temporalModeEnabled(aaHeld)) continue;
+        if ((isVscreenKey(def, "xess_frame_generation") || isVscreenKey(def, "frame_generation")) &&
+            !temporalModeEnabled(aaHeld)) continue;
         const std::wstring wanted = headingFor(*rows[i].def);
         if (!haveHeading || wanted != heading) {
             heading = wanted;

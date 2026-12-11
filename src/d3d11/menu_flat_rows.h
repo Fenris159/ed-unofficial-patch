@@ -188,7 +188,8 @@ inline bool aaDependentRowHidden(const char* key, const char* aaMode, bool fgOn)
     if (std::strcmp(key, "dittosr_sharpness") == 0 || std::strcmp(key, "dittosr_frame_weight") == 0 ||
         std::strcmp(key, "dittosr_anti_shimmer") == 0 || std::strcmp(key, "dittosr_sharpen") == 0)
         return !aaModeIs(aaMode, "dittosr");
-    if (std::strcmp(key, "xess_generated_frames") == 0) return !fgOn || !temporalModeEnabled(aaMode);
+    if (std::strcmp(key, "xess_generated_frames") == 0 || std::strcmp(key, "frame_generation_multiplier") == 0)
+        return !fgOn || !temporalModeEnabled(aaMode);
     return false;
 }
 
@@ -203,6 +204,18 @@ inline int xessFgFramesShown(int stored, unsigned maxFrames) {
     int v = stored < 1 ? 1 : stored > 3 ? 3 : stored;
     if (maxFrames != 0 && static_cast<unsigned>(v) > maxFrames) v = static_cast<int>(maxFrames);
     return v;
+}
+
+// The shared selector stores total displayed frames; legacy XeSS stores only
+// generated frames. Both controls obey the same runtime limit.
+inline bool frameGenerationFramesOptionEnabled(const char* key, int value, unsigned maxFrames) {
+    const int offset = std::strcmp(key, "frame_generation_multiplier") == 0 ? 1 : 0;
+    return xessFgFramesOptionEnabled(value - offset, maxFrames);
+}
+
+inline int frameGenerationFramesShown(const char* key, int stored, unsigned maxFrames) {
+    const int offset = std::strcmp(key, "frame_generation_multiplier") == 0 ? 1 : 0;
+    return xessFgFramesShown(stored - offset, maxFrames) + offset;
 }
 
 // The first Allowlist row whose dotted key `allows` refuses, or null. `allows` is

@@ -667,6 +667,10 @@ void panelTable(const std::string& root, const std::string& gen) {
     // Every row of the table has a row in the schema the page is built from.
     const std::string schema = readWholeFile(std::wstring(gen.begin(), gen.end()) + L"\\menu_schema.inc");
     check(!schema.empty(), "the generated menu schema is readable");
+    const std::string fg = schemaRow(schema, "fix", "frame_generation");
+    check(fg.find("dlss=DLSS-G (unavailable)") != std::string::npos &&
+          fg.find("correlated flat engine timing source") != std::string::npos,
+          "the selectable DLSS-G choice discloses its unavailable timing source in the generated menu");
     for (const FlatPageRow& r : kFlatPageRows) {
         check(schemaHasRow(schema, r.section, r.key),
               (std::string("the generated schema has the panel's ") + r.section + "." + r.key).c_str());

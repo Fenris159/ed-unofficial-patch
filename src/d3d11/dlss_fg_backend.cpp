@@ -36,6 +36,16 @@ bool refuse(char* why, size_t size, const char* detail) {
 class DlssFgBackend final : public IFgBackend {
 public:
     explicit DlssFgBackend(IDlssFgFrameSource* source) : source_(source) {}
+#if defined(EDVR_FG_TEST) && EDVR_HAVE_STREAMLINE
+    DlssFgBackend(IDlssFgFrameSource* source, const DlssFgTestApi& api) : source_(source) {
+        leased_ = source_->AcquireFlatTiming();
+        maximum_ = 3;
+        token_ = api.token; sleep_ = api.sleep; marker_ = api.marker;
+        setOptions_ = api.options; getState_ = api.state;
+        reflexOptions_ = api.reflex; pclState_ = api.pcl;
+        constants_ = api.constants; tag_ = api.tag;
+    }
+#endif
 
     bool Prepare(ID3D12Device*, uint32_t width, uint32_t height, DXGI_FORMAT, char*, size_t) override;
     bool CreatePresenter(HWND, const DXGI_SWAP_CHAIN_DESC1&, ID3D12CommandQueue*, IDXGIFactory2*,
@@ -273,7 +283,7 @@ bool DlssFgBackend::BeginPresentation(char* why, size_t size) {
 }
 
 void DlssFgBackend::Shutdown() {
-    if (leased_) source_->Detach();
+    if (attached_) source_->Detach();
     attached_ = false;
     bool stopped = true;
     if (initAttempted_) {
@@ -321,6 +331,7 @@ bool DlssFgBackend::Emit(uint32_t id, DlssFgPhase phase) noexcept {
         const auto result = sleep_(*frame);
         lock.lock();
         sleepingFrame_ = 0;
+        if (Failed()) return false;
         if (result != sl::Result::eOk) {
             Fail("Reflex Sleep", unsigned(result));
             return false;
@@ -456,7 +467,8 @@ void DlssFgBackend::BeginPresent(uint32_t hostFrame, bool hasFrame) {
         presentMarkerFrame_ = frame.engineFrame;
     const bool complete = presentMarkerFrame_ && renderFrame_ == hostFrame &&
                           renderEngineFrame_ == presentMarkerFrame_ && presentationFrame_ == hostFrame;
-    if (wanted_ && !complete) Fail("frame correlation at Present", hostFrame);
+    // A menu/loading frame may have no matching simulation or render inputs.
+    // Disable just this Present; SDK failures still fault the session.
     const bool enable = wanted_ && complete && !Failed();
     if (enable != enabled_ || (enable && desiredFrames_ != appliedFrames_)) ApplyOptions(enable);
 }
@@ -502,6 +514,12 @@ void DlssFgBackend::Pause() {}
 std::unique_ptr<IFgBackend> makeDlssFgBackend(IDlssFgFrameSource* source) {
     return std::make_unique<DlssFgBackend>(source);
 }
+
+#if defined(EDVR_FG_TEST) && EDVR_HAVE_STREAMLINE
+std::unique_ptr<IFgBackend> makeDlssFgBackendForTest(IDlssFgFrameSource* source, const DlssFgTestApi& api) {
+    return std::make_unique<DlssFgBackend>(source, api);
+}
+#endif
 
 const char* dlssFgUnavailableReason(const IDlssFgFrameSource* source) {
 #if EDVR_HAVE_STREAMLINE

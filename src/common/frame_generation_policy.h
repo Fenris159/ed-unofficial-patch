@@ -16,6 +16,10 @@ inline constexpr char kFgAbsent[] = "\x01";
 
 enum class FgChoice { Off, Auto, Xess, Dlss, Fsr };
 
+inline constexpr bool frameGenerationUsesXess(FgChoice shown, FgChoice installed) {
+    return shown == FgChoice::Xess || (shown == FgChoice::Auto && installed == FgChoice::Xess);
+}
+
 inline constexpr const char* frameGenerationName(FgChoice choice) {
     switch (choice) {
         case FgChoice::Auto: return "auto";
