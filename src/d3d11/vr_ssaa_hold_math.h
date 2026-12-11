@@ -2,6 +2,8 @@
 // drives every function here, and the DLL calls the very same ones.
 #pragma once
 
+#include <atomic>
+#include <cstdint>
 #include <cstddef>
 #include <cmath>
 #include <cstdio>
@@ -20,6 +22,14 @@ constexpr float kHeldValue = 1.0f;
 
 enum class FlatRenderScale { Game, Native, Quality, Balanced, Performance, UltraPerformance };
 enum class FlatScaleCopyRoute { Game, ActiveFlat, IncomingFlat };
+
+// Emit a flat copy diagnostic only when its result or failure cause changes.
+inline bool flatCopyLogChanged(std::atomic<uint64_t>& previous, float result, bool boundsFit) {
+    uint32_t bits = 0;
+    std::memcpy(&bits, &result, sizeof(bits));
+    const uint64_t key = bits | (uint64_t(result < 0.0f && !boundsFit) << 32);
+    return previous.exchange(key, std::memory_order_acq_rel) != key;
+}
 
 // Describe the copy outcome without calling a bounds refusal a failed write.
 inline const char* copyOutcomeText(int wrote, float flatResult, bool flatBoundsFit) {

@@ -69,7 +69,7 @@ std::atomic<uint32_t> g_copyLines{0};     // the lines it logged (capped)
 std::atomic<uint32_t> g_copyLastKey{0xFFFFFFFFu};  // its last logged (allowed, live, arriving, wrote) and copied bits: a change logs
 std::atomic<uint32_t> g_copyLastBits{kNoneBits};
 std::atomic<int> g_lastBlockMode{-1};     // the previous copy's 3D mode (-1 none yet)
-std::atomic<uint32_t> g_flatCopyBits{0}; // change-only flat copy log (positive applied, negative failed)
+std::atomic<uint64_t> g_flatCopyKey{0}; // change-only flat copy result and failure cause
 std::atomic<bool> g_modeKnown{false};     // Settings.xml's mode, read at the loader only (startup)
 std::atomic<int> g_mode{-1};
 std::atomic<bool> g_held{false};          // the field is held at 1.0 right now; the panel factor reads 1.0 then
@@ -623,8 +623,7 @@ void vrSsaaHoldAfterCopy(uintptr_t ctx) {
             if (applied) g_held.store(false, std::memory_order_release);
         }
     }
-    const uint32_t flatBits = bitsOf(flatResult);
-    if (g_flatCopyBits.exchange(flatBits, std::memory_order_acq_rel) != flatBits) {
+    if (ssaahold::flatCopyLogChanged(g_flatCopyKey, flatResult, flatBoundsFit)) {
         if (flatResult > 0.0f)
             Log::get().note("flat render scale: settings copy applied %.6f (game requested %.4f)",
                             static_cast<double>(flatResult), static_cast<double>(copied));

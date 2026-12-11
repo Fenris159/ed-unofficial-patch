@@ -213,6 +213,15 @@ void flatScaleCases() {
           std::strcmp(copyOutcomeText(1, 0.0f, true), "wrote 1.0") == 0 &&
           std::strcmp(copyOutcomeText(-1, 0.0f, true), "write FAILED") == 0,
           "applied, released and VR write outcomes retain their descriptions");
+    std::atomic<uint64_t> flatLogState{0};
+    check(flatCopyLogChanged(flatLogState, -0.5f, false), "flat bounds refusal emits a diagnostic");
+    check(flatCopyLogChanged(flatLogState, -0.5f, true), "same-preset write failure after bounds refusal emits a diagnostic");
+    check(!flatCopyLogChanged(flatLogState, -0.5f, true), "repeated flat write failure is suppressed");
+    check(flatCopyLogChanged(flatLogState, -0.5f, false), "same-preset bounds refusal after write failure emits a diagnostic");
+    check(flatCopyLogChanged(flatLogState, -1.0f, false), "different refused preset emits a diagnostic");
+    check(flatCopyLogChanged(flatLogState, 1.0f, true), "applied preset after refusal emits a diagnostic");
+    check(flatCopyLogChanged(flatLogState, 0.0f, true) && !flatCopyLogChanged(flatLogState, 0.0f, true),
+          "released override emits once");
     const auto configuredValue = [](const char* preset) { return flatRenderScaleValue(parseFlatRenderScale(preset), true, 0.75f); };
     check(same(configuredValue("native"), 1.0f), "flat Native renders at display scale");
     check(same(configuredValue("quality"), 0.6666667f), "flat Quality renders at two thirds");
