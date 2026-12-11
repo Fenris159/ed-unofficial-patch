@@ -152,32 +152,6 @@ window while it runs. The runner holds every test exe to that and fails the
 build if one shows a window or takes the keyboard focus; see
 `docs\build-focus-steal-2026-09-29.md`.
 
-### Dedicated frame-generation mutation checks
-
-Routine full builds retain `fg_host_test --self-test`, including the AMD
-fake-API/software-WARP boundary cases when the SDK is enabled, and
-`tools\fg_host_test\mutants.py --self-test` for mutation anchors and zero-write
-dry-run behavior. They do not compile every mutation. Before this change,
-the SDK-enabled mutation gate alone compiled seven translation units for each
-of 12 mutations (84 uncached compilations) on every full build.
-
-The mutation runner's `--run` is an explicit developer operation. From a VS
-x64 tools prompt after a full build, it uses that build's isolated fixture:
-
-```
-python tools\fg_host_test\mutants.py --run --sdk third_party\fsr4 --fixture-dir build\obj\fghost
-```
-
-Use the selected SDK directory if it differs. Without an SDK, omit `--sdk`
-to check the SDK-free cases. `--dry-run` lists the selected mutations without
-writing or compiling; `--only resize-destroy,null-user,null-params,null-command-list`
-selects the resize regression and callback boundaries. The resize mutation
-restores the original combined destroy/create condition. These checks use
-fake vendor calls and software WARP; they do not prove hardware support.
-The **Native Windows build** manual dispatch also offers `fg_mutations`
-(default false) to run both SDK-enabled and SDK-free mutations after its
-standard validation builds. Pull-request and release builds leave it off.
-
 For a native Windows build from Linux, use the **Native Windows build**
 workflow (`.github/workflows/release.yml`). It also runs by itself on every pull
 request once it is out of draft (a `codex/release-*` pull request is left to
@@ -217,6 +191,32 @@ version. The temporary tag exists only on the runner; either branch result is a
 proof artifact, not a release asset. The branch push trigger works before this
 workflow reaches `main`. GitHub does not offer its manual **Run workflow**
 control for a new workflow until the workflow file is on the default branch.
+
+### Dedicated frame-generation mutation checks
+
+Routine full builds retain `fg_host_test --self-test`, including the AMD
+fake-API/software-WARP boundary cases when the SDK is enabled, and
+`tools\fg_host_test\mutants.py --self-test` for mutation anchors and zero-write
+dry-run behavior. They do not compile every mutation. Before this change,
+the SDK-enabled mutation gate alone compiled seven translation units for each
+of 12 mutations (84 uncached compilations) on every full build.
+
+The mutation runner's `--run` is an explicit developer operation. From a VS
+x64 tools prompt after a full build, it uses that build's isolated fixture:
+
+```
+python tools\fg_host_test\mutants.py --run --sdk third_party\fsr4 --fixture-dir build\obj\fghost
+```
+
+Use the selected SDK directory if it differs. Without an SDK, omit `--sdk`
+to check the SDK-free cases. `--dry-run` lists the selected mutations without
+writing or compiling; `--only resize-destroy,null-user,null-params,null-command-list`
+selects the resize regression and callback boundaries. The resize mutation
+restores the original combined destroy/create condition. These checks use
+fake vendor calls and software WARP; they do not prove hardware support.
+The **Native Windows build** manual dispatch also offers `fg_mutations`
+(default false) to run both SDK-enabled and SDK-free mutations after its
+standard validation builds. Pull-request and release builds leave it off.
 
 ### Linux: compile-only builds under Wine
 
