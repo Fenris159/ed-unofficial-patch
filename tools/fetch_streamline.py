@@ -141,8 +141,14 @@ def check_destination(dest):
         raise ValueError(f"SDK destination is a non-directory: {dest}")
 
 
-def fetch(dest):
+def fetch(dest, dry_run=False):
     check_destination(dest)
+    if dry_run:
+        print(f"Would fetch Streamline SDK {TAG} ({COMMIT}) into {dest}")
+        print(f"  {RELEASE} ({ARCHIVE_SIZE} bytes, SHA-256 {ARCHIVE_SHA256})")
+        for name, (size, digest) in FILES.items():
+            print(f"  {name} ({size} bytes, SHA-256 {digest})")
+        return 0
     if dest.is_dir():
         problems = verify(dest)
         if problems:
@@ -188,14 +194,8 @@ def main(argv=None):
         return 0
 
     dest = Path(os.path.abspath(args.dest or default_dest()))
-    if args.dry_run:
-        print(f"Would fetch Streamline SDK {TAG} ({COMMIT}) into {dest}")
-        print(f"  {RELEASE} ({ARCHIVE_SIZE} bytes, SHA-256 {ARCHIVE_SHA256})")
-        for name, (size, digest) in FILES.items():
-            print(f"  {name} ({size} bytes, SHA-256 {digest})")
-        return 0
     try:
-        return fetch(dest)
+        return fetch(dest, dry_run=args.dry_run)
     except (OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
         print(f"fetch_streamline: {error}", file=sys.stderr)
         return 2
@@ -301,7 +301,9 @@ def self_test():
                 with self.subTest(target=linked_target.name):
                     self.link_directory(self.dest, linked_target)
                     try:
-                        self.assertIn("link or reparse point", self.run_cli(["--dest", str(self.dest)], 2))
+                        for mode in ([], ["--dry-run"]):
+                            with self.subTest(mode=mode):
+                                self.assertIn("link or reparse point", self.run_cli(["--dest", str(self.dest), *mode], 2))
                         self.assertTrue(self.dest.is_symlink())
                     finally:
                         self.dest.unlink()
@@ -311,8 +313,16 @@ def self_test():
 
         def test_reject_non_directory_destination_without_writes(self):
             self.dest.write_bytes(b"existing user data")
-            with mock.patch.object(tempfile, "TemporaryFile", side_effect=AssertionError("unexpected temp file")):
-                self.assertIn("non-directory", self.run_cli(["--dest", str(self.dest)], 2))
+            with mock.patch.object(tempfile, "TemporaryFile", side_effect=AssertionError("unexpected temp file")), \
+                 mock.patch.object(Path, "mkdir", side_effect=AssertionError("unexpected directory creation")), \
+                 mock.patch.object(Path, "open", side_effect=AssertionError("unexpected file access")):
+                for dest in (self.dest, self.dest / "sdk"):
+                    for mode in ([], ["--dry-run"]):
+                        with self.subTest(dest=dest, mode=mode):
+                            output = self.run_cli(["--dest", str(dest), *mode], 2)
+                            if dest == self.dest:
+                                self.assertIn("non-directory", output)
+                            self.assertNotIn("Would fetch", output)
             self.assertEqual(self.dest.read_bytes(), b"existing user data")
             self.assertEqual(list(self.dest.parent.iterdir()), [self.dest])
 
