@@ -395,10 +395,16 @@ jobs:
       - name: Run dedicated frame-generation mutation checks
         if: github.event_name == 'workflow_dispatch' && inputs.fg_mutations
         run: |
-          python tools\fg_host_test\mutants.py --run --sdk third_party\fsr4 --fixture-dir build\obj\fghost
+          # build.bat initializes MSVC in its child cmd process; this step needs its own environment.
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $vs) { throw 'No Visual Studio x64 C++ toolset found for mutation checks' }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          if (-not (Test-Path -LiteralPath $vcvars)) { throw "Missing $vcvars" }
+          $env:PATH = (Split-Path -Parent $vswhere) + ';' + $env:PATH
+          $command = 'call "{0}" >nul && python tools\fg_host_test\mutants.py --run --sdk third_party\fsr4 --fixture-dir build\obj\fghost && python tools\fg_host_test\mutants.py --run --fixture-dir build\obj\fghost' -f $vcvars
+          & $env:ComSpec /d /s /c $command
           if ($LASTEXITCODE -ne 0) { throw 'Dedicated frame-generation mutation checks failed' }
-          python tools\fg_host_test\mutants.py --run --fixture-dir build\obj\fghost
-          if ($LASTEXITCODE -ne 0) { throw 'Dedicated SDK-free frame-generation mutation checks failed' }
 
       - name: Verify the staged FidelityFX frame generation DLL
         run: |
