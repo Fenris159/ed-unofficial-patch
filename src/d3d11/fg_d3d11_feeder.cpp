@@ -4,8 +4,10 @@
 #include <d3d11.h>
 #include <dxgi1_2.h>
 #include <cstdio>
+#include <atomic>
 
 #include "../common/config.h"
+#include "../common/frame_generation_config.h"
 #include "../common/log.h"
 #include "../common/runtime_profile.h"
 #include "../common/temporal_mode.h"
@@ -15,8 +17,11 @@
 #ifndef EDVR_HAVE_XESS
 #define EDVR_HAVE_XESS 0
 #endif
+#ifndef EDVR_HAVE_STREAMLINE
+#define EDVR_HAVE_STREAMLINE 0
+#endif
 
-#if EDVR_HAVE_XESS
+#if EDVR_HAVE_XESS || EDVR_HAVE_STREAMLINE
 #include <array>
 #include <cmath>
 #include <cstdarg>
@@ -26,11 +31,11 @@
 #include <wrl/client.h>
 #include "d3d11_dx12_bridge.h"
 #include "fg_host.h"
+#include "fg_backend_factory.h"
 #include "fg_d3d11_handoff.h"
 #include "flat_compute_readback.h"
 #include "flat_cpu_trace.h"
 #include "xess_engine.h"
-#include "xess_fg_presented.h"
 
 using Microsoft::WRL::ComPtr;
 #endif
@@ -38,9 +43,9 @@ using Microsoft::WRL::ComPtr;
 namespace edvr {
 namespace {
 
-bool wantedByConfig() { return Config::get().getBool("fix.xess_frame_generation", false); }
+std::atomic<FgSessionBackend> g_sessionBackend{FgSessionBackend{}};
 
-#if EDVR_HAVE_XESS
+#if EDVR_HAVE_XESS || EDVR_HAVE_STREAMLINE
 
 constexpr UINT kPlainBuffers = 2;
 constexpr DWORD kGpuWaitMs = 5000;
@@ -48,9 +53,8 @@ constexpr DWORD kGpuWaitMs = 5000;
 // Re-read only when the configuration changes (Config::generation()). The render thread's.
 struct FgSettings {
     uint32_t generation = ~0u;
-    bool wanted = false;
+    FgRequest request;
     bool temporal = false;
-    uint32_t frames = 1;
     double hudThresholdDeg = hudmotion::kDefaultThresholdDeg;   // advanced.xess_fg_hud_motion_threshold
 };
 FgSettings g_settings;
@@ -60,9 +64,8 @@ const FgSettings& settings() {
     const uint32_t generation = cfg.generation();   // read before the values (config.h)
     if (generation != g_settings.generation) {
         g_settings.generation = generation;
-        g_settings.wanted = cfg.getBool("fix.xess_frame_generation", false);
+        g_settings.request = configuredFrameGeneration(cfg);
         g_settings.temporal = temporalModeEnabled(cfg.requestedTemporalMode());
-        g_settings.frames = static_cast<uint32_t>(cfg.getIntInRange("fix.xess_generated_frames", 1, 1, 3));
         const float threshold = cfg.getFloat("advanced.xess_fg_hud_motion_threshold", float(hudmotion::kDefaultThresholdDeg));
         g_settings.hudThresholdDeg = std::isfinite(threshold) && threshold >= 0.f ? double(threshold) : hudmotion::kDefaultThresholdDeg;
     }
@@ -88,6 +91,11 @@ struct SharedRenderInputs {
 };
 
 struct Bridge {
+    explicit Bridge(FgChoice selected, FgBackendInstance instance)
+        : choice(selected), backend(instance.backend.get()), backendFailed(instance.failed), backendPause(instance.pause),
+          host(std::move(instance.backend), instance.logTag, "no render inputs were submitted for this frame",
+               instance.statusName) {}
+
     // Released after the host, device and queue. The host keeps COM references
     // until its destructor, including after StopPresentation.
     struct RuntimeModule {
@@ -150,8 +158,11 @@ struct Bridge {
     // The first call from another thread is logged (threadCheck).
     DWORD presentThread = 0;
     bool threadNoted = false;
-    FgHost host{makeXessFgBackend(), "xess-fg", "no flat temporal inputs tagged for this frame",
-                fgpresented::kXessStatusName};
+    const FgChoice choice;
+    IFgBackend* const backend;
+    bool (*const backendFailed)(const IFgBackend&);
+    void (*const backendPause)(IFgBackend&);
+    FgHost host;
     // The shared textures, all released together: makeShared, syncProxy, fallBack and the destructor.
     void releaseShared() {
         shared12.Reset(); sharedKey.Reset(); shared11.Reset();
@@ -177,6 +188,7 @@ struct Bridge {
 // Render-thread owner. A static destructor would release graphics objects
 // under the loader lock during process exit.
 Bridge* g_bridge = nullptr;
+bool g_vendorSessionFailed = false;
 
 IDXGISwapChain* presenter(const Bridge& b) {
     if (b.plain) return b.plain.Get();
@@ -196,6 +208,17 @@ void fault(Bridge& b, const char* format, ...) {
     char problem[240];
     std::snprintf(problem, sizeof(problem), "stopped: %s", text);
     xessFgNoteProblem(problem);
+}
+
+void checkBackend(Bridge& b) {
+    if (!b.backendFailed || !b.backendFailed(*b.backend)) return;
+    g_vendorSessionFailed = true;
+    fault(b, "%s runtime failed", frameGenerationName(b.choice));
+}
+
+void pauseBackend(Bridge& b) {
+    if (b.backendPause) b.backendPause(*b.backend);
+    checkBackend(b);
 }
 
 // Share the XeSS-SR queue when it is selected at launch. The independent
@@ -497,6 +520,8 @@ void syncProxy(Bridge& b, UINT width, UINT height, UINT sourceFormat, bool force
         return;
     }
     if (!force && width == b.width && height == b.height && format == b.format && b.shared11) return;
+    pauseBackend(b);
+    if (b.routes.Failed()) return;
     char why[240] = "";
     // The proxy's back buffers are referenced by submitted copies; XeSS-FG asks for those to finish first.
     if (!drainQueue(b, why, sizeof(why))) {
@@ -558,6 +583,7 @@ void syncPresenter(Bridge& b, bool force) {
 // Elite's frame from here. Runs once.
 void fallBack(Bridge& b) {
     if (!b.routes.StartFallback()) return;
+    pauseBackend(b);
     b.host.UseFallback();
     xessSetInputTagger(nullptr, nullptr);
     if (b.host.Presenter() && b.presenterFullscreen) b.host.Presenter()->SetFullscreenState(FALSE, nullptr);
@@ -674,6 +700,7 @@ void teardown(bool keepWindow) {
     g_bridge = nullptr;
     fgHostSetBridged(false);
     if (!b) return;
+    pauseBackend(*b);
     if (IDXGISwapChain* shown = presenter(*b)) {
         if (b->presenterFullscreen) shown->SetFullscreenState(FALSE, nullptr);
     }
@@ -868,18 +895,21 @@ void submitToProxy(Bridge& b) {
     if (copied) b.copiedHistory.Submitted(id, renderAccepted, tagsAccepted);
 }
 
-#endif  // EDVR_HAVE_XESS
+#endif  // EDVR_HAVE_XESS || EDVR_HAVE_STREAMLINE
 
 }  // namespace
 
-#if !EDVR_HAVE_XESS
+FgSessionBackend fgD3d11SessionBackend() { return g_sessionBackend.load(std::memory_order_relaxed); }
+
+#if !EDVR_HAVE_XESS && !EDVR_HAVE_STREAMLINE
 
 bool fgD3d11HasFeeder() { return false; }
 bool fgD3d11WantsTemporalInputs() { return false; }
 HWND xessFgBeginCreate(IUnknown*, HWND, UINT*, UINT*, UINT) {
-    if (runtimeLaunchProfile() == RuntimeProfile::Flat && wantedByConfig()) {
-        Log::get().note("xess-fg: not started: this build has no XeSS SDK (EDVR_HAVE_XESS=0)");
-        xessFgNoteProblem("this build has no XeSS SDK");
+    if (runtimeLaunchProfile() == RuntimeProfile::Flat &&
+        configuredFrameGeneration(Config::get()).choice != FgChoice::Off) {
+        Log::get().note("frame generation: not started: this build has no frame generation SDK");
+        xessFgNoteProblem("this build has no frame generation SDK");
     }
     return nullptr;
 }
@@ -916,55 +946,76 @@ bool fgD3d11HasFeeder() { return g_bridge != nullptr; }
 bool fgD3d11WantsTemporalInputs() {
     const Bridge* b = g_bridge;
     return b && b->host.Presenter() && !b->routes.Failed() && !b->routes.FellBack() &&
-           runtimeFlatProfile() && settings().wanted && settings().temporal;
+           runtimeFlatProfile() && settings().temporal && keepFrameGeneration(settings().request, b->choice);
 }
 
 HWND xessFgBeginCreate(IUnknown* device, HWND realWindow, UINT* width, UINT* height, UINT format) {
     if (runtimeLaunchProfile() != RuntimeProfile::Flat) return nullptr;
     xessFgNoteVendor(device);
-    if (!wantedByConfig() || g_bridge || !realWindow) return nullptr;
+    if (g_bridge || g_vendorSessionFailed || !realWindow) return nullptr;
+    const FgRequest request = configuredFrameGeneration(Config::get());
+    if (request.choice == FgChoice::Off) return nullptr;
     const std::string mode = Config::get().requestedTemporalMode();
     if (!temporalModeEnabled(mode)) {
-        Log::get().note("xess-fg: not started: the flat anti-aliasing mode %s provides no temporal inputs", mode.c_str());
+        Log::get().note("frame generation: not started: the flat anti-aliasing mode %s provides no temporal inputs", mode.c_str());
         return nullptr;
     }
-    char why[320] = "";
-    auto b = new Bridge();
-    b->real = realWindow;
-    b->format = proxyFormatFor(format);
-    bool ok = true;
-    if (b->format == DXGI_FORMAT_UNKNOWN) {
-        std::snprintf(why, sizeof(why), "swap chain format %u is not one XeSS-FG presents (RGBA8, BGRA8, RGB10A2)", format);
-        ok = false;
+    FgCandidates candidates{EDVR_HAVE_XESS != 0, true, false};
+    char why[320] = "the requested frame generation backend is unavailable";
+    const DXGI_FORMAT presenterFormat = proxyFormatFor(format);
+    if (presenterFormat == DXGI_FORMAT_UNKNOWN) {
+        std::snprintf(why, sizeof(why), "unsupported frame generation swap-chain format %u", format);
+        xessFgNoteProblem(why);
+        return nullptr;
     }
-    ok = ok && openD3D12(*b, device, temporalEngineFor(mode) == TemporalEngine::Intel, why, sizeof(why));
-    if (ok) {
-        UINT queryWidth = *width, queryHeight = *height;
-        clientSize(realWindow, &queryWidth, &queryHeight);
-        ok = b->host.Prepare(b->d12.Get(), b->queue.Get(), queryWidth, queryHeight, b->format, why, sizeof(why));
-    }
-    if (ok) {
-        b->hidden = makeHiddenWindow();
-        if (!b->hidden) {
-            std::snprintf(why, sizeof(why), "hidden window could not be made (Win32=%lu)", GetLastError());
-            ok = false;
+    std::unique_ptr<Bridge> b;
+    UINT queryWidth = *width, queryHeight = *height;
+    clientSize(realWindow, &queryWidth, &queryHeight);
+    for (FgChoice selected = selectFrameGeneration(request, candidates); selected != FgChoice::Off;
+         selected = selectFrameGeneration(request, candidates)) {
+        if (selected == FgChoice::Dlss) candidates.dlss = false;
+        else if (selected == FgChoice::Fsr) candidates.fsr = false;
+        else candidates.xess = false;
+        // No production engine source currently correlates the flat simulation
+        // iteration to the resolved frame and its isolated Present.
+        auto backend = makeFrameGenerationBackend(selected, nullptr);
+        if (!backend.backend || backend.unavailable) {
+            std::snprintf(why, sizeof(why), "%s", backend.unavailable ? backend.unavailable : "backend is unavailable");
+            Log::get().note("%s frame generation unavailable: %s", frameGenerationName(selected), why);
+            continue;
         }
+        b = std::make_unique<Bridge>(selected, std::move(backend));
+        b->real = realWindow;
+        b->format = presenterFormat;
+        const bool shareXess = selected == FgChoice::Xess && temporalEngineFor(mode) == TemporalEngine::Intel;
+        if (openD3D12(*b, device, shareXess, why, sizeof(why)) &&
+            b->host.Prepare(b->d12.Get(), b->queue.Get(), queryWidth, queryHeight, b->format, why, sizeof(why))) break;
+        Log::get().note("%s frame generation unavailable: %s", frameGenerationName(selected), why);
+        drainQueue(*b);
+        b.reset();
     }
-    if (!ok) {
-        Log::get().note("xess-fg: not started: %s; the swap chain is made the usual way", why);
+    if (!b) {
+        Log::get().note("frame generation: not started: %s; the swap chain is made the usual way", why);
+        xessFgNoteProblem(why);
+        return nullptr;
+    }
+    b->hidden = makeHiddenWindow();
+    if (!b->hidden) {
+        std::snprintf(why, sizeof(why), "hidden window could not be made (Win32=%lu)", GetLastError());
+        Log::get().note("frame generation: not started: %s", why);
         xessFgNoteProblem(why);
         drainQueue(*b);
-        delete b;
         return nullptr;
     }
     clientSize(realWindow, width, height);
     b->width = *width;
     b->height = *height;
-    g_bridge = b;
-    Log::get().note("xess-fg: Elite's swap chain goes on hidden window %p; the proxy will own window %p (%ux%u format=%u, "
-                    "GPU maximum %u generated frames)", static_cast<void*>(b->hidden), static_cast<void*>(realWindow),
-                    *width, *height, format, xessFgMaxGeneratedFrames());
-    return b->hidden;
+    g_bridge = b.release();
+    Log::get().note("%s frame generation: Elite's swap chain goes on hidden window %p; the proxy will own window %p "
+                    "(%ux%u format=%u, GPU maximum %u generated frames)", frameGenerationName(g_bridge->choice),
+                    static_cast<void*>(g_bridge->hidden), static_cast<void*>(realWindow),
+                    *width, *height, format, g_bridge->backend->MaxGeneratedFrames());
+    return g_bridge->hidden;
 }
 
 bool xessFgFinishCreate(IDXGISwapChain* hidden, HWND realWindow) {
@@ -994,12 +1045,14 @@ bool xessFgFinishCreate(IDXGISwapChain* hidden, HWND realWindow) {
     b->hiddenSwap = hidden;
     if (b->sharedXessQueue) xessSetInputTagger(&tagInputs, &commitInputs);
     fgHostSetBridged(true);
-    Log::get().note("xess-fg: bridge ready: proxy %ux%u format=%u buffers=%u tearing=%u; Elite's swap chain flags=0x%X%s; "
-                    "XeLL low latency on; GPU maximum %u generated frames; %s D3D12 queue", b->width, b->height,
+    g_sessionBackend.store({b->choice, b->backend->MaxGeneratedFrames()}, std::memory_order_relaxed);
+    Log::get().note("%s frame generation: bridge ready: proxy %ux%u format=%u buffers=%u tearing=%u; "
+                    "Elite's swap chain flags=0x%X%s; GPU maximum %u generated frames; %s D3D12 queue",
+                    frameGenerationName(b->choice), b->width, b->height,
                     unsigned(b->format), FgHost::kProxyBuffers, b->host.Tearing() ? 1u : 0u, b->hiddenFlags,
                     (b->hiddenFlags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT)
                         ? " (frame-latency waitable: the hidden swap chain is never presented, so a wait on its object would not end)"
-                        : "", xessFgMaxGeneratedFrames(), b->sharedXessQueue ? "shared XeSS-SR" : "independent");
+                        : "", b->backend->MaxGeneratedFrames(), b->sharedXessQueue ? "shared XeSS-SR" : "independent");
     return true;
 }
 
@@ -1022,6 +1075,10 @@ HRESULT xessFgPresent(IDXGISwapChain* hidden, UINT syncInterval, UINT flags) {
     if (!b || hidden != b->hiddenSwap) return DXGI_ERROR_INVALID_CALL;
     if (!b->presentThread) b->presentThread = GetCurrentThreadId();
     threadCheck(*b, "Present");
+    checkBackend(*b);
+    if (b->backendPause && !b->routes.FellBack() && !(flags & DXGI_PRESENT_TEST) &&
+        (!runtimeFlatProfile() || !keepFrameGeneration(settings().request, b->choice)))
+        fault(*b, "%s no longer owns flat presentation", frameGenerationName(b->choice));
     if (b->routes.Failed()) fallBack(*b);
     refreshFullscreen(*b);
     if (b->routes.Failed()) fallBack(*b);   // the resize after a fullscreen switch DXGI made alone can fault
@@ -1051,6 +1108,7 @@ HRESULT xessFgPresent(IDXGISwapChain* hidden, UINT syncInterval, UINT flags) {
         submitToProxy(*b);
         span.finishVoid(0);
     }
+    checkBackend(*b);
     // A frame that cannot be copied is dropped (below), but one that never can again would freeze the window on the
     // last good image while the game runs on: after 30 in a row, the plain swap chain takes over.
     const unsigned droppedRun = b->routes.RecordCopy(copied);
@@ -1069,8 +1127,17 @@ HRESULT xessFgPresent(IDXGISwapChain* hidden, UINT syncInterval, UINT flags) {
     }
 
     const FgSettings& s = settings();
-    return b->host.Present(syncInterval, flags, {s.wanted && s.temporal, runtimeFlatProfile(), s.frames,
-        s.wanted ? "flat anti-aliasing is off" : "fix.xess_frame_generation is off"});
+    const bool selected = keepFrameGeneration(s.request, b->choice);
+    const HRESULT result = b->host.Present(syncInterval, flags,
+        {selected && s.temporal, runtimeFlatProfile(), s.request.generatedFrames,
+         selected ? "flat anti-aliasing is off" : "settings do not select the session's backend"});
+    checkBackend(*b);
+    if (b->backendFailed && FAILED(result) && result != DXGI_ERROR_WAS_STILL_DRAWING) {
+        g_vendorSessionFailed = true;
+        fault(*b, "%s Present failed (0x%08X)", frameGenerationName(b->choice), unsigned(result));
+    }
+    if (b->routes.Failed()) fallBack(*b);
+    return result;
 }
 
 void xessFgBeforeResize(UINT* width, UINT* height) {
@@ -1094,6 +1161,12 @@ HRESULT xessFgSetFullscreenState(BOOL fullscreen, IDXGIOutput* target) {
     IDXGISwapChain* shown = b ? presenter(*b) : nullptr;
     if (!shown) return DXGI_ERROR_INVALID_CALL;
     threadCheck(*b, "SetFullscreenState");
+    if (!b->routes.FellBack()) pauseBackend(*b);
+    if (b->routes.Failed() && !b->routes.FellBack()) {
+        fallBack(*b);
+        shown = presenter(*b);
+        if (!shown) return DXGI_ERROR_INVALID_CALL;
+    }
     const HRESULT hr = shown->SetFullscreenState(fullscreen, target);
     // DXGI_STATUS_MODE_CHANGE_IN_PROGRESS is a success code for a call that switched nothing; the next Present reads
     // the state back (refreshFullscreen) either way.
@@ -1117,7 +1190,17 @@ HRESULT xessFgGetFullscreenState(BOOL* fullscreen, IDXGIOutput** target) {
 HRESULT xessFgResizeTarget(const DXGI_MODE_DESC* mode) {
     Bridge* b = g_bridge;
     IDXGISwapChain* shown = b ? presenter(*b) : nullptr;
-    return shown ? shown->ResizeTarget(mode) : DXGI_ERROR_INVALID_CALL;
+    if (!shown) return DXGI_ERROR_INVALID_CALL;
+    if (b->backendPause && !b->routes.FellBack()) {
+        pauseBackend(*b);
+        b->host.InvalidateEnableState();
+        if (b->routes.Failed()) {
+            fallBack(*b);
+            shown = presenter(*b);
+            if (!shown) return DXGI_ERROR_INVALID_CALL;
+        }
+    }
+    return shown->ResizeTarget(mode);
 }
 
 HRESULT xessFgGetContainingOutput(IDXGIOutput** output) {

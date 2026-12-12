@@ -51,30 +51,18 @@ last one is where the tools wrote before the rename to ED-UP. The build still
 reads it, and nothing writes, moves or deletes it. `python tools\sdk_paths.py`
 lists the copies on a machine.
 
-`fetch_fsr4.py` stages the pinned FidelityFX SDK v2.4.0 subset into
-`%LOCALAPPDATA%\EDUP\fsr4-sdk`. It includes the public C headers for upscaling and
-DX12 frame generation, plus AMD's signed shared loader, FSR 4.1.2 upscaler and
-FSR Frame Generation 4.0.2 DLLs. [AMD SDK release notes](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v2.4.0)
-
-If verification reports missing frame-generation files, rerun the fetcher for
-that SDK location.
-The fetcher resolves existing parent aliases, including macOS's `/var`, but
-refuses a linked SDK destination, including a Windows junction. Fetch and
-`--dry-run` apply the same destination checks. For a worktree that reads a
-shared SDK through a link, run the fetcher at the SDK's owning location.
-Read-only `--verify` can use the link.
-
-`third_party\fsr4` or `EDUP_FSR4_SDK` can supply another copy.
-`EDUP_FSR4_SDK=none` forces a build without it. A build with no SDK still
-succeeds, and `fix.temporal_aa = fsr4` then refuses at run time.
-`python tools\install_edup.py --fsr4` installs the upscaler, loader and licence for
-developer flights.
-
-The full build stages the three DLLs and `AMD-FIDELITYFX-LICENSE.txt` in
-`build\`. Packaging requires all four files for the manual-install ZIP and
-the launcher's `ed-up-fsr4-<hash>.zip`. The launcher installs them under the
-same ownership rules as XeSS. AMD's licence allows redistributing the
-binaries unmodified, so they keep AMD's Authenticode signatures. [Pinned SDK licence](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/7539ae8b6568ad29ed78a753404351daf3b5cca7/docs/license.md)
+`fetch_fsr4.py` stages AMD's FidelityFX (FSR 4.1) headers and its two signed
+D3D12 DLLs (about 29 MB) into `%LOCALAPPDATA%\EDUP\fsr4-sdk`; `third_party\fsr4`
+or `EDUP_FSR4_SDK` name another copy, and `EDUP_FSR4_SDK=none` forces the build
+without it. A build with no copy still succeeds, and `fix.temporal_aa = fsr4`
+then refuses at run time. The DLLs land in `build\` and
+`python tools\install_edup.py --fsr4` places them beside the game. A release
+carries them: `package_native.py` packs the two DLLs and
+`AMD-FIDELITYFX-LICENSE.txt` into an `ed-up-fsr4-<hash>.zip` and lists them in the
+manifest, the launcher installs them as it installs XeSS's, and packaging fails
+("the build has no AMD FSR 4 runtime") when the build has none. AMD's licence
+allows redistributing the binaries unmodified, so they keep AMD's own Authenticode
+signature and no signing step touches them.
 
 ### Optional NVIDIA Streamline SDK
 
@@ -104,6 +92,18 @@ NVIDIA requires Streamline Reflex for DLSS-G and lists `nvngx_dlssg.dll`
 alongside the DLSS-G plugin.
 [NVIDIA's DLSS-G programming guide](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuideDLSS_G.md#80-integrate-sl-reflex),
 [NVIDIA's SDK build file](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/CMakeLists.txt#L85-L101)
+
+For a developer runtime test, put the six verified DLLs from the SDK's
+`bin\x64` folder in a `streamline` subdirectory beside ED-UP's graphics DLL.
+The backend opens the signed interposer from that directory and uses
+Streamline's manual DXGI factory proxy for the isolated DX12 presenter.
+The flat renderer already provides frame-matched depth, motion, HUD-less
+color and UI. DLSS-G still needs an engine timing source that can associate
+the real simulation, render submission and Present with one frame and own
+Reflex/PCL for that flat session. Until that source is available, choosing
+DLSS-G leaves the original presentation path active.
+[NVIDIA's manual hooking guide](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuideManualHooking.md),
+[NVIDIA's PCL guide](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuidePCL.md)
 
 NVIDIA's Streamline license permits distribution of covered material with its
 copyright and permission notices. The archive also carries third-party
@@ -221,7 +221,7 @@ step 17.9 min). Runner speed varies a good deal between runs (the same cold
 build was 20 min a day earlier), so compare runs made together.
 
 - **Pinned dependencies** (`third_party\ngx`, `ffx-dx11`, `xess`, `fsr4`,
-  `openxr\loader`; 229 MB measured before `fsr4`, whose DLLs total about 83 MiB).
+  `openxr\loader`; 229 MB measured before `fsr4`, whose DLLs add about 29 MB).
   Key: the runner image and the hash of the five `tools\fetch_*.py` files,
   which hold the pins. A hit skips the fetch and the
   FidelityFX build (2.7 min); the `--verify` step runs on a restored copy

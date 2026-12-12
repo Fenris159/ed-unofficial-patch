@@ -481,14 +481,15 @@ void panelTable(const std::string& root, const std::string& gen) {
         const char* const order[][2] = {{"fix", "temporal_aa"}, {"fix", "render_scale"}, {"fix", "temporal_aa_model"},
                                         {"fix", "dittosr_sharpness"}, {"fix", "dittosr_frame_weight"}, {"fix", "dittosr_anti_shimmer"}, {"fix", "dittosr_sharpen"},
                                         {"fix", "xess_frame_generation"}, {"fix", "xess_generated_frames"},
+                                        {"fix", "frame_generation"}, {"fix", "frame_generation_multiplier"},
                                         {"fix", "render_sharpness"}, {"fix", "ui_quality"},
                                         {"fix", "hud_antialiasing"}, {"fix", "optimized_stations"}, {"fix", "station_window_distance"}, {"fix", "skip_rooms_behind_doors"},
                                         {"menu", "monitor_panel_view"}, {"menu", "fps_overlay_lock"}};
-        bool same = kFlatPageRowCount == sizeof(order) / sizeof(order[0]);
-        for (size_t i = 0; same && i < kFlatPageRowCount; ++i)
+        const size_t expectedRows = sizeof(order) / sizeof(order[0]);
+        bool same = kFlatPageRowCount == expectedRows;
+        for (size_t i = 0; same && i < expectedRows; ++i)
             same = std::strcmp(kFlatPageRows[i].section, order[i][0]) == 0 && std::strcmp(kFlatPageRows[i].key, order[i][1]) == 0;
-        check(same, "the Performance tab has all seventeen rows in order (Render scale under Anti-aliasing, DittoSR's four rows under the DLSS preset, the two XeSS Frame Generation rows under those, HUD Anti-Aliasing directly under UI quality, "
-                    "Window 3D distance directly under Optimized stations, Skip closed rooms under that)");
+        check(same, "the Performance tab keeps the existing row order and places the shared FG selector and multiplier after the legacy XeSS rows");
     }
     // The XeSS Frame Generation rows (2026-11-12): read through the gate. The toggle is dimmed with AA Off. The frames row appears when
     // temporal AA and Frame generation are on (aaDependentRowHidden). Frames above the GPU's maximum are disabled (every option enabled while the maximum is unknown).
@@ -666,6 +667,10 @@ void panelTable(const std::string& root, const std::string& gen) {
     // Every row of the table has a row in the schema the page is built from.
     const std::string schema = readWholeFile(std::wstring(gen.begin(), gen.end()) + L"\\menu_schema.inc");
     check(!schema.empty(), "the generated menu schema is readable");
+    const std::string fg = schemaRow(schema, "fix", "frame_generation");
+    check(fg.find("dlss=DLSS-G (unavailable)") != std::string::npos &&
+          fg.find("correlated flat engine timing source") != std::string::npos,
+          "the selectable DLSS-G choice discloses its unavailable timing source in the generated menu");
     for (const FlatPageRow& r : kFlatPageRows) {
         check(schemaHasRow(schema, r.section, r.key),
               (std::string("the generated schema has the panel's ") + r.section + "." + r.key).c_str());
