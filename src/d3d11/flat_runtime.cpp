@@ -24,7 +24,7 @@
 #include "xess_engine.h"
 #include "fsr4_engine.h"
 #include "dittosr_engine.h"
-#include "xess_fg.h"   // xessFgWanted: the resolver keeps the edge strip's motion for frame generation
+#include "fg_d3d11_feeder.h"   // fgD3d11WantsTemporalInputs: the resolver keeps the edge strip's motion for frame generation
 #include "flat_projection_recipes.h"
 #include "flat_shader_classifier.h"
 #include "flat_projection_ownership.h"
@@ -4769,6 +4769,7 @@ void flatRuntimePresent(IDXGISwapChain* swap, uint64_t frame, HRESULT hr, UINT f
     // never ran still prints its line, with every count zero.
     flatStarGlowFrame(frame + 1, s.frameLive);
     flatDofBlurFrame(frame + 1);
+    flatMonoResolveFrame(frame + 1);
     s.untrusted.pollMask(s.context.Get());
     if(frame && frame%300==0 &&
        (s.untrustedAccepted || s.untrustedRefused || s.untrustedTreated || s.untrustedWorldExcluded)) {
@@ -6745,6 +6746,9 @@ void flatProducerServe(State& s, ID3D11DeviceContext* context, FlatRuntimeDraw& 
         FlatComputeInternalScope guard;
         flatcpu::Scope engine(flatcpu::kEngineDraw);
         producer = engineVelocityFlatBeginDraw(context, &gameHadTarget6);
+        // F2: as the VR instanced thunks do, the substituted draw lists its instance window for the frame's pose table.
+        if (producer && (kind == 'N' || kind == 'X'))
+            engineVelocityNoteSkinDraw(context, offscreenArgs.startInstance, instances);
     }
     if (flatUiLayerOn()) flatUiLayerNoteSceneDraw(context, count, instances, kind);
     flatOffscreenRecord(s, d, pair, offscreenArgs, auditing, false, offscreenTargetsBefore, offscreenUncertainBefore);
@@ -7846,6 +7850,9 @@ FlatRuntimeDrawScope::FlatRuntimeDrawScope(ID3D11DeviceContext* context, uint32_
         // wrapper's D3D state calls are counted where they are made.
         flatcpu::Scope engine(flatcpu::kEngineDraw);
         producer = engineVelocityFlatBeginDraw(ctx, &gameHadTarget6);
+        // F2: as the VR instanced thunks do, the substituted draw lists its instance window for the frame's pose table.
+        if (producer && (kind == 'N' || kind == 'X'))
+            engineVelocityNoteSkinDraw(ctx, startInstance, instances);
     }
     // The earlier capture preserves original game CBs and shader identities.
     // Motion is sampled only after the producer has attached its actual MRT6,
@@ -7938,7 +7945,7 @@ FlatRuntimeDrawScope::FlatRuntimeDrawScope(ID3D11DeviceContext* context, uint32_
         fgOnFootHud = true;
         fgOnFootHudPair = k.vs;
     }
-    // XeSS-FG's HUD-less picture (xess_fg.h): the output copy, whatever the UI layer does with it. A Draw, or a DrawInstanced that is the same as one.
+    // XeSS-FG's HUD-less picture (fg_d3d11_feeder.h): the output copy, whatever the UI layer does with it. A Draw, or a DrawInstanced that is the same as one.
     // For both kinds the first vertex is `base` (vscreen.cpp passes 0 as `start`).
     if (copy && (kind == 'D' || kind == 'N') && instances == 1 && startInstance == 0 && xessFgWantsHudless()) {
         fgHudless = true;
@@ -8303,7 +8310,7 @@ FlatRuntimeDrawScope::FlatRuntimeDrawScope(ID3D11DeviceContext* context, uint32_
     }
     Ptr<ID3D11ShaderResourceView> engineSlots, enginePool, outputView, engineSkin; Ptr<ID3D11Buffer> nowCb, prevCb;
     engineSlots.Attach(f.engine.slots); enginePool.Attach(f.engine.pool); nowCb.Attach(f.engine.sceneNow); prevCb.Attach(f.engine.scenePrev);
-    engineSkin.Attach(f.engine.skin);   // (null in the flat profile, which has no target 7; released with the rest)
+    engineSkin.Attach(f.engine.skin);   // (the flat source eye's target 7, null until a skinned draw wrote it this frame; released with the rest)
     // The weapon on the copy route (flatWeaponRoute == Copy, flat_copy_structure.h): a frame that is mixed-camera (the model's cohort
     // in it, or a first-person draw the domain planned: flatCopyMixedCamera, above) asks the same foreground contract the HDR route asks
     // at its trigger, here at the final copy, and the resolver takes a qualified map or refuses. EDVR's TAA is never asked (the call
@@ -8363,7 +8370,7 @@ FlatRuntimeDrawScope::FlatRuntimeDrawScope(ID3D11DeviceContext* context, uint32_
     }
     fetchCelestialRecords(ctx, f);   // planet patch motion: this frame's records for the resolve's t18
     concoursePaneBakeFrame(ctx, f.color, f.depth, f.camera, f.renderWidth, f.renderHeight);   // TEMPORARY (docs\concourse-cull-2026-11-05.md): one relaxed load when no bake runs
-    f.keepOffscreenMotion = s.engine == FlatMonoResolveMode::Xess && xessFgWanted();   // frame generation's edge strip (xess_fg.h)
+    f.keepOffscreenMotion = fgD3d11WantsTemporalInputs();   // frame generation's edge strip (fg_d3d11_feeder.h)
     if (!flatMonoResolve(s.device.Get(), ctx, f, &outputView, &s.reason)) {
         const char* temporalReason=s.reason;
         const char* fallbackReason=nullptr;
@@ -8705,7 +8712,7 @@ void FlatRuntimeDrawScope::treatHdr(const FlatMonoFrame& selected, uint32_t srvS
     }
     Ptr<ID3D11ShaderResourceView> engineSlots, enginePool, outputView, engineSkin; Ptr<ID3D11Buffer> nowCb, prevCb;
     engineSlots.Attach(f.engine.slots); enginePool.Attach(f.engine.pool); nowCb.Attach(f.engine.sceneNow); prevCb.Attach(f.engine.scenePrev);
-    engineSkin.Attach(f.engine.skin);   // (null in the flat profile, which has no target 7; released with the rest)
+    engineSkin.Attach(f.engine.skin);   // (the flat source eye's target 7, null until a skinned draw wrote it this frame; released with the rest)
     // The foreground contract of a mixed-camera frame (the copy route's final copy asks the same, below its engine source views).
     FlatForegroundMotion::Output foregroundOutput;
     foregroundContractAtH(s,ctx,selected,f,foregroundOutput);
@@ -8728,7 +8735,7 @@ void FlatRuntimeDrawScope::treatHdr(const FlatMonoFrame& selected, uint32_t srvS
     reach("resolve");   // the frame is the resolver's from here
     fetchCelestialRecords(ctx, f);   // planet patch motion: this frame's records for the resolve's t18
     concoursePaneBakeFrame(ctx, f.color, f.depth, f.camera, f.renderWidth, f.renderHeight);   // TEMPORARY (docs\concourse-cull-2026-11-05.md): one relaxed load when no bake runs
-    f.keepOffscreenMotion = s.engine == FlatMonoResolveMode::Xess && xessFgWanted();   // frame generation's edge strip (xess_fg.h)
+    f.keepOffscreenMotion = fgD3d11WantsTemporalInputs();   // frame generation's edge strip (fg_d3d11_feeder.h)
     if (!flatMonoResolve(s.device.Get(), ctx, f, &outputView, &s.reason)) {
         const char* temporalReason = s.reason;
         // The backend (or the route's own guard) refused before H was written. Recover the jitter into H, or decline.
@@ -8953,7 +8960,7 @@ void FlatRuntimeDrawScope::beginActualDraw(ID3D11Buffer* indirectArgs,UINT indir
         // goes into the layer as the plain lines the game drew (the module counts it).
         if(uiTaken&&uiBars)uiBarsBound=flatUiLayerBarsBegin(ctx,uiBarsVertices);
     }
-    // XeSS-FG's HUD-less picture (xess_fg.h): HOLD (the view still in the ship) is taken before the HUD layer's composite, so XeSS-FG holds the cockpit HUD
+    // XeSS-FG's HUD-less picture (fg_d3d11_feeder.h): HOLD (the view still in the ship) is taken before the HUD layer's composite, so XeSS-FG holds the cockpit HUD
     // where it is. FOLLOW (the view turning in the ship, xess_fg_hud_motion.h) is taken after it, so XeSS-FG moves the cockpit HUD with the cockpit.
     const bool fgTake = fgHudless && fgHudlessDraw;
     const bool fgFollow = fgTake && xessFgHudFollows(shipPoseForHud());

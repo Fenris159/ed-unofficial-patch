@@ -478,25 +478,26 @@ void panelTable(const std::string& root, const std::string& gen) {
               std::strcmp(kFlatTabNames[kFlatTabCount - 1], "Debug") == 0,
           "the flat panel has exactly three tabs: Performance, Visual, then Debug last");
     {
-        const char* const order[][2] = {{"fix", "temporal_aa"}, {"fix", "temporal_aa_model"},
+        const char* const order[][2] = {{"fix", "temporal_aa"}, {"fix", "render_scale"}, {"fix", "temporal_aa_model"},
                                         {"fix", "dittosr_sharpness"}, {"fix", "dittosr_frame_weight"}, {"fix", "dittosr_anti_shimmer"}, {"fix", "dittosr_sharpen"},
                                         {"fix", "xess_frame_generation"}, {"fix", "xess_generated_frames"},
+                                        {"fix", "frame_generation"}, {"fix", "frame_generation_multiplier"},
                                         {"fix", "render_sharpness"}, {"fix", "ui_quality"},
                                         {"fix", "hud_antialiasing"}, {"fix", "optimized_stations"}, {"fix", "station_window_distance"}, {"fix", "skip_rooms_behind_doors"},
                                         {"menu", "monitor_panel_view"}, {"menu", "fps_overlay_lock"}};
-        bool same = kFlatPageRowCount == 16;
-        for (size_t i = 0; same && i < 16; ++i)
+        const size_t expectedRows = sizeof(order) / sizeof(order[0]);
+        bool same = kFlatPageRowCount == expectedRows;
+        for (size_t i = 0; same && i < expectedRows; ++i)
             same = std::strcmp(kFlatPageRows[i].section, order[i][0]) == 0 && std::strcmp(kFlatPageRows[i].key, order[i][1]) == 0;
-        check(same, "the Performance tab has the flat page's sixteen rows in their order (DittoSR's four rows under the DLSS preset, the two XeSS Frame Generation rows under those, HUD Anti-Aliasing directly under UI quality, "
-                    "Window 3D distance directly under Optimized stations, Skip closed rooms under that)");
+        check(same, "the Performance tab keeps the existing row order and places the shared FG selector and multiplier after the legacy XeSS rows");
     }
-    // The XeSS Frame Generation rows (2026-11-12): read through the gate. The page omits them until Anti-aliasing is XeSS, and omits the frames row until
-    // Frame generation is on (aaDependentRowHidden). A copy still drawn dims. Frames above the GPU's maximum are disabled (every option enabled while the maximum is unknown).
+    // The XeSS Frame Generation rows (2026-11-12): read through the gate. The toggle is dimmed with AA Off. The frames row appears when
+    // temporal AA and Frame generation are on (aaDependentRowHidden). Frames above the GPU's maximum are disabled (every option enabled while the maximum is unknown).
     check(flatProfileReadsKey("fix.xess_frame_generation") && flatProfileReadsKey("fix.xess_generated_frames"), "the flat gate reads both XeSS Frame Generation keys");
     check(xessFgToggleRowDim(true, false) && !xessFgToggleRowDim(true, true) && !xessFgToggleRowDim(false, false) && !xessFgToggleRowDim(false, true),
-          "the XeSS Frame Generation toggle is dimmed in flat unless the AA mode is XeSS, and never for VR (which has none)");
+          "the XeSS Frame Generation toggle is dimmed in flat when AA is Off in flat, and never for VR (which has none)");
     check(xessFgFramesRowDim(true, false, true) && xessFgFramesRowDim(true, true, false) && !xessFgFramesRowDim(true, true, true),
-          "the frames row is dimmed unless the AA mode is XeSS and XeSS Frame Generation is on");
+          "the frames row is dimmed unless temporal AA and XeSS Frame Generation are on");
     check(xessFgFramesOptionEnabled(1, 0) && xessFgFramesOptionEnabled(3, 0) && xessFgFramesOptionEnabled(1, 1) && !xessFgFramesOptionEnabled(2, 1) &&
               xessFgFramesOptionEnabled(3, 3) && !xessFgFramesOptionEnabled(4, 3),
           "frames options above the GPU's maximum are disabled; with the maximum unknown (0) all are enabled");
@@ -504,7 +505,7 @@ void panelTable(const std::string& root, const std::string& gen) {
           "a stored frames value above the maximum is shown clamped");
     check(menuCpp.find("(xessToggleRow && xessFgToggleRowDisabled())") != std::string::npos && menuCpp.find("xessFgRowRefused(d, &why)") != std::string::npos &&
               menuCpp.find("syncXessFgRows") == std::string::npos &&
-              menuCpp.find("bool flatAntiAliasingIsXess() { return _stricmp(shownValue(\"fix\", \"temporal_aa\").c_str(), \"xess\") == 0; }") != std::string::npos &&
+              menuCpp.find("bool flatTemporalAaEnabled() { return temporalModeEnabled(shownValue(\"fix\", \"temporal_aa\")); }") != std::string::npos &&
               menuCpp.find("bool xessFgToggleOn() { return boolOf(shownValue(\"fix\", \"xess_frame_generation\"), false); }") != std::string::npos &&
               menuCpp.find("if (ch.disabled) list += \" (not supported)\";") != std::string::npos && menuCpp.find("items[next].disabled") != std::string::npos,
           "menu.cpp still dims a XeSS row that is on the page, from the values the panel shows, not Config, which lags an F8 change by a reload; refuses a change to a dimmed one, and skips disabled frames options when stepping");
@@ -517,10 +518,16 @@ void panelTable(const std::string& root, const std::string& gen) {
               !aaDependentRowHidden("dittosr_anti_shimmer", "dittosr", false) && !aaDependentRowHidden("dittosr_sharpen", "dittosr", false) &&
               aaDependentRowHidden("dittosr_sharpness", "dlss", false) && aaDependentRowHidden("dittosr_sharpen", "off", false),
           "DittoSR's rows are on the page only while Anti-aliasing is DittoSR");
-    check(!aaDependentRowHidden("xess_frame_generation", "xess", false) && aaDependentRowHidden("xess_frame_generation", "dlss", true) &&
-              !aaDependentRowHidden("xess_generated_frames", "xess", true) && aaDependentRowHidden("xess_generated_frames", "xess", false) &&
-              aaDependentRowHidden("xess_generated_frames", "off", true) && !aaDependentRowHidden("render_sharpness", "off", false),
-          "XeSS Frame Generation is on the page only for XeSS, its frames row only while that is on, and other rows are left alone");
+    for (const char* mode : {"dlss", "DLAA", "fsr", "fsr4", "on", "xess", "dittosr"}) {
+        check(!aaDependentRowHidden("xess_frame_generation", mode, false) &&
+              !aaDependentRowHidden("xess_generated_frames", mode, true) &&
+              aaDependentRowHidden("xess_generated_frames", mode, false),
+              "a flat temporal mode shows the FG toggle and reveals the multiplier when FG is on");
+    }
+    check(!aaDependentRowHidden("xess_frame_generation", "off", true) &&
+          aaDependentRowHidden("xess_generated_frames", "off", true) &&
+          !aaDependentRowHidden("render_sharpness", "off", false),
+          "AA Off leaves the FG toggle visible for its disabled hint and hides the multiplier");
     const size_t hiddenOnce = menuCpp.find("if (menuDependentRowHidden(d)) continue;");
     const size_t pageControlsAt = menuCpp.find("bool menuRowControlsPages(const MenuRowDef& d) {");
     const size_t pageControlsEnd = menuCpp.find("\n}", pageControlsAt);
@@ -544,20 +551,24 @@ void panelTable(const std::string& root, const std::string& gen) {
               qualityOff && std::strcmp(qualityOff, "Turn on UI quality to use this.") == 0 &&
               aaOff && std::strcmp(aaOff, "Turn on anti-aliasing to use this.") == 0,
           "both dust controls name the missing dust, HDR layer, or anti-aliasing setting");
-    check(kFlatVisualRowCount == 8 && std::strcmp(kFlatVisualRows[0].section, "visual") == 0 && std::strcmp(kFlatVisualRows[0].key, "intro_video") == 0 &&
+    check(kFlatVisualRowCount == 10 && std::strcmp(kFlatVisualRows[0].section, "visual") == 0 && std::strcmp(kFlatVisualRows[0].key, "intro_video") == 0 &&
               std::strcmp(kFlatVisualRows[1].section, "visual") == 0 && std::strcmp(kFlatVisualRows[1].key, "star_glow") == 0 &&
               std::strcmp(kFlatVisualRows[2].section, "visual") == 0 && std::strcmp(kFlatVisualRows[2].key, "cockpit_glass") == 0 &&
               std::strcmp(kFlatVisualRows[3].section, "visual") == 0 && std::strcmp(kFlatVisualRows[3].key, "cockpit_glass_dirt") == 0 &&
               std::strcmp(kFlatVisualRows[4].section, "visual") == 0 && std::strcmp(kFlatVisualRows[4].key, "cockpit_glass_lights") == 0 &&
               std::strcmp(kFlatVisualRows[5].section, "fix") == 0 && std::strcmp(kFlatVisualRows[5].key, "particle_billboard") == 0 &&
-              std::strcmp(kFlatVisualRows[6].section, "fix") == 0 && std::strcmp(kFlatVisualRows[6].key, "normal_space_dust_gain") == 0 &&
-              std::strcmp(kFlatVisualRows[7].section, "fix") == 0 && std::strcmp(kFlatVisualRows[7].key, "normal_space_dust_offset_copy") == 0 &&
+              std::strcmp(kFlatVisualRows[6].section, "fix") == 0 && std::strcmp(kFlatVisualRows[6].key, "supercruise_dust") == 0 &&
+              std::strcmp(kFlatVisualRows[7].section, "fix") == 0 && std::strcmp(kFlatVisualRows[7].key, "normal_space_dust") == 0 &&
+              std::strcmp(kFlatVisualRows[8].section, "fix") == 0 && std::strcmp(kFlatVisualRows[8].key, "normal_space_dust_gain") == 0 &&
+              std::strcmp(kFlatVisualRows[9].section, "fix") == 0 && std::strcmp(kFlatVisualRows[9].key, "normal_space_dust_offset_copy") == 0 &&
               flatVisualHasRow("visual", "star_glow") && flatVisualHasRow("visual", "cockpit_glass") && flatVisualHasRow("visual", "cockpit_glass_dirt") &&
               flatVisualHasRow("fix", "particle_billboard") && !flatVisualHasRow("fix", "temporal_aa") && flatProfileReadsKey("fix.particle_billboard") &&
               flatProfileReadsKey("visual.cockpit_glass_dirt") && flatVisualHasRow("visual", "cockpit_glass_lights") && flatProfileReadsKey("visual.cockpit_glass_lights") &&
               flatVisualHasRow("fix", "normal_space_dust_gain") && flatVisualHasRow("fix", "normal_space_dust_offset_copy") &&
-              flatProfileReadsKey("fix.normal_space_dust_gain") && flatProfileReadsKey("fix.normal_space_dust_offset_copy"),
-          "the Visual tab has the Intro movie, the Star glow, the Cockpit glass, its Legacy glass dirt and lights, the Billboards, and the Dust glow and Dust offset rows (the table's order; the tab's is edup.ini's), and the flat gate reads the dirt and lights keys");
+              flatProfileReadsKey("fix.normal_space_dust_gain") && flatProfileReadsKey("fix.normal_space_dust_offset_copy") &&
+              flatVisualHasRow("fix", "supercruise_dust") && flatVisualHasRow("fix", "normal_space_dust") &&
+              flatProfileReadsKey("fix.supercruise_dust") && flatProfileReadsKey("fix.normal_space_dust"),
+          "the flat Visual tab exposes its picture controls, both dust visibility switches and their appearance controls, and the flat gate reads every key");
     check(!flatPageHasRow("fix", "particle_billboard") && !flatDebugHasRow("fix", "particle_billboard"), "the Billboards row is on the Visual tab only");
     check(!flatPageHasRow("visual", "star_glow") && !flatDebugHasRow("visual", "star_glow") && !flatVisualHasRow("advanced", "flat_cpu_timing"),
           "no key is on two tabs");
@@ -660,6 +671,10 @@ void panelTable(const std::string& root, const std::string& gen) {
     // Every row of the table has a row in the schema the page is built from.
     const std::string schema = readWholeFile(std::wstring(gen.begin(), gen.end()) + L"\\menu_schema.inc");
     check(!schema.empty(), "the generated menu schema is readable");
+    const std::string fg = schemaRow(schema, "fix", "frame_generation");
+    check(fg.find("dlss=DLSS-G (unavailable)") != std::string::npos &&
+          fg.find("correlated flat engine timing source") != std::string::npos,
+          "the selectable DLSS-G choice discloses its unavailable timing source in the generated menu");
     for (const FlatPageRow& r : kFlatPageRows) {
         check(schemaHasRow(schema, r.section, r.key),
               (std::string("the generated schema has the panel's ") + r.section + "." + r.key).c_str());

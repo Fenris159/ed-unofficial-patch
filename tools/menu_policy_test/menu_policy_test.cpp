@@ -8,13 +8,16 @@
 #include <cstring>
 #include <string>
 #include "../../src/common/flat_profile_keys.h"
+#include "../../src/common/frame_generation_policy.h"
 #include "../../src/d3d11/flat_notice_queue.h"
 #include "../../src/d3d11/menu_flat_status.h"
+#include "../../src/d3d11/menu_flat_rows.h"
 #include "../../src/d3d11/menu_restart.h"
 #include "../../src/d3d11/menu_pages.h"
 #include "../../src/d3d11/menu_policy.h"
 #include "../../src/d3d11/menu_flat_layout.h"
 #include "../../src/d3d11/menu_panel.h"
+#include "../../src/d3d11/menu_panel_box.h"
 
 using namespace edvr;
 
@@ -336,9 +339,9 @@ void statusCases() {
     in.fgProblem = "a wait on the queue timed out";
     check(statusValue(in, "Frame generation") == "stopped: a wait on the queue timed out", "a bridge that stopped says why");
     in.fg = FlatFgState::NextLaunch;
-    check(statusValue(in, "Frame generation") == "at next launch", "frame generation on without a bridge, with XeSS-SR chosen: at next launch");
-    in.fg = FlatFgState::NeedsXess;
-    check(statusValue(in, "Frame generation") == "on, needs XeSS-SR", "frame generation on without a bridge, without XeSS-SR: says what it needs");
+    check(statusValue(in, "Frame generation") == "at next launch", "frame generation on without a bridge, with temporal AA chosen: at next launch");
+    in.fg = FlatFgState::NeedsTemporalAa;
+    check(statusValue(in, "Frame generation") == "on, needs temporal AA", "frame generation on without a bridge, with AA Off: says what it needs");
 
     // Restart pending, wrapper, keyboard, warning.
     in = statusBase();
@@ -381,16 +384,51 @@ void statusCases() {
 RestartInput base() {
     RestartInput in;
     in.flatProfile = true;
-    in.aaIsXess = true;
+    in.temporalAa = true;
     in.fgOn = true;
     in.bridged = false;
     in.problemPresent = false;
-    in.aaChangedSinceLaunch = false;
+    in.aaEnabledSinceLaunch = false;
     return in;
 }
 const char* const kToggle = "xess_frame_generation";
 const char* const kFrames = "xess_generated_frames";
 const char* const kAa = "temporal_aa";
+
+void frameGenerationRows() {
+    check(frameGenerationFramesOptionEnabled("frame_generation_multiplier", 2, 1) &&
+          !frameGenerationFramesOptionEnabled("frame_generation_multiplier", 3, 1) &&
+          !frameGenerationFramesOptionEnabled("frame_generation_multiplier", 4, 1) &&
+          frameGenerationFramesShown("frame_generation_multiplier", 4, 1) == 2,
+          "a one-generated-frame runtime offers and shows only the 2x total multiplier");
+    check(frameGenerationFramesOptionEnabled("frame_generation_multiplier", 4, 3) &&
+          frameGenerationFramesShown("frame_generation_multiplier", 4, 3) == 4 &&
+          frameGenerationFramesOptionEnabled("frame_generation_multiplier", 4, 0) &&
+          frameGenerationFramesShown("frame_generation_multiplier", 4, 0) == 4,
+          "a 4x-capable or unqueried runtime retains the requested total multiplier");
+    check(frameGenerationUsesXess(FgChoice::Auto, FgChoice::Xess),
+          "Auto resolved to XeSS retains the XeSS restart, fullscreen and debug routes");
+    check(!frameGenerationUsesXess(FgChoice::Auto, FgChoice::Dlss) &&
+          !frameGenerationUsesXess(FgChoice::Auto, FgChoice::Fsr) &&
+          !frameGenerationUsesXess(FgChoice::Dlss, FgChoice::Xess) &&
+          !frameGenerationUsesXess(FgChoice::Off, FgChoice::Xess),
+          "other backend choices never claim XeSS-specific hints");
+    check(aaDependentRowHidden("frame_generation_multiplier", "off", true),
+          "AA Off hides the new frame multiplier in both settings panels");
+    RestartInput automatic = base();
+    automatic.fgOn = frameGenerationUsesXess(FgChoice::Auto, FgChoice::Xess);
+    automatic.bridged = true;
+    automatic.problemPresent = true;
+    check(conditionalRestartState(automatic, "fix", "frame_generation") == RestartState::Stopped &&
+          conditionalRestartState(automatic, "fix", "frame_generation_multiplier") == RestartState::Stopped,
+          "an Auto XeSS session fault marks the shared selector and multiplier stopped");
+    check(!aaDependentRowHidden(kToggle, "fsr4", true) && !aaDependentRowHidden(kFrames, "fsr4", true) &&
+          !xessFgToggleRowDim(true, temporalModeEnabled("fsr4")),
+          "FSR 4 can configure XeSS Frame Generation and its multiplier");
+    check(!aaDependentRowHidden(kToggle, "off", true) && aaDependentRowHidden(kFrames, "off", true) &&
+          xessFgToggleRowDim(true, temporalModeEnabled("off")),
+          "AA Off exposes the disabled toggle's hint without an editable multiplier");
+}
 
 void restartCases() {
     using S = RestartState;
@@ -399,38 +437,41 @@ void restartCases() {
     check(conditionalRestartFor("fix", kToggle) && conditionalRestartFor("fix", kFrames) && conditionalRestartFor("fix", kAa), "all three rows are in the table");
     check(!conditionalRestartFor("fix", "ui_quality") && !conditionalRestartFor(nullptr, kAa) && !conditionalRestartFor("fix", nullptr), "any other row, and a null name, is not in it");
 
-    // FG on, XeSS-SR now, no bridge, no problem: the bridge can only be made at the next game start.
+    // FG on, temporal AA now, no bridge, no problem: the bridge can only be made at the next game start.
     RestartInput in = base();
-    check(st(in, kToggle) == S::PendingRestart, "FG on, XeSS-SR, no bridge: the toggle waits for a restart");
-    check(st(in, kFrames) == S::PendingRestart, "FG on, XeSS-SR, no bridge: the frames row waits for a restart");
+    check(st(in, kToggle) == S::PendingRestart, "FG on, temporal AA, no bridge: the toggle waits for a restart");
+    check(st(in, kFrames) == S::PendingRestart, "FG on, temporal AA, no bridge: the frames row waits for a restart");
     check(st(in, kAa) == S::NotPending, "...and Anti-aliasing does not, while its value is the launch value");
-    in.aaChangedSinceLaunch = true;
-    check(st(in, kAa) == S::PendingRestart, "...but does once the choice differs from the launch value: it is the change that needs the bridge");
+    in.aaEnabledSinceLaunch = true;
+    check(st(in, kAa) == S::PendingRestart, "...but does when AA was Off at launch: it is the change that needs the bridge");
     check(st(in, kToggle) == S::PendingRestart && st(in, kFrames) == S::PendingRestart, "an AA change leaves the FG rows waiting");
+    in.aaEnabledSinceLaunch = false;
+    check(st(in, kAa) == S::NotPending && st(in, kToggle) == S::PendingRestart,
+          "changing between two temporal modes leaves only the FG controls waiting for a bridge");
     // Bridged: live.
-    in = base(); in.bridged = true; in.aaChangedSinceLaunch = true;
+    in = base(); in.bridged = true; in.aaEnabledSinceLaunch = true;
     check(st(in, kToggle) == S::NotPending && st(in, kFrames) == S::NotPending && st(in, kAa) == S::NotPending, "bridged: nothing waits, however AA changed");
     // FG off: nothing needs the bridge.
-    in = base(); in.fgOn = false; in.aaChangedSinceLaunch = true;
+    in = base(); in.fgOn = false; in.aaEnabledSinceLaunch = true;
     check(st(in, kToggle) == S::NotPending && st(in, kFrames) == S::NotPending && st(in, kAa) == S::NotPending, "FG off: nothing waits");
-    // AA other than XeSS: the bridge would not be made even after a restart.
-    in = base(); in.aaIsXess = false; in.aaChangedSinceLaunch = true;
-    check(st(in, kToggle) == S::NotPending && st(in, kFrames) == S::NotPending && st(in, kAa) == S::NotPending, "AA is not XeSS-SR: nothing waits (the FG rows are dimmed instead)");
+    // AA Off: the bridge would not be made even after a restart.
+    in = base(); in.temporalAa = false; in.aaEnabledSinceLaunch = true;
+    check(st(in, kToggle) == S::NotPending && st(in, kFrames) == S::NotPending && st(in, kAa) == S::NotPending, "AA Off: nothing waits (the FG rows are dimmed instead)");
     // A problem: a restart alone does not fix it.
     in = base(); in.problemPresent = true;
     check(st(in, kToggle) == S::Stopped && st(in, kFrames) == S::Stopped, "FG on and failed: the FG rows are Stopped, not waiting");
     check(st(in, kAa) == S::NotPending, "...and Anti-aliasing is neither");
-    in.aaChangedSinceLaunch = true; in.bridged = true;
+    in.aaEnabledSinceLaunch = true; in.bridged = true;
     check(st(in, kToggle) == S::Stopped && st(in, kAa) == S::NotPending, "a problem outranks the bridge and an AA change");
     in = base(); in.problemPresent = true; in.fgOn = false;
     check(st(in, kToggle) == S::NotPending && st(in, kFrames) == S::NotPending, "a problem with FG off says nothing");
     // VR: no XeSS Frame Generation.
-    in = base(); in.flatProfile = false; in.aaChangedSinceLaunch = true;
+    in = base(); in.flatProfile = false; in.aaEnabledSinceLaunch = true;
     check(st(in, kToggle) == S::NotPending && st(in, kFrames) == S::NotPending && st(in, kAa) == S::NotPending, "VR: the rules never apply");
     in.problemPresent = true;
     check(st(in, kToggle) == S::NotPending, "VR: not even Stopped");
     // A row outside the table.
-    in = base(); in.aaChangedSinceLaunch = true;
+    in = base(); in.aaEnabledSinceLaunch = true;
     check(conditionalRestartState(in, "fix", "ui_quality") == S::NotPending, "a row outside the table is never judged here");
 
     // The words.
@@ -543,6 +584,44 @@ void flatLayoutCases() {
     check(flatPlace(0, 1080, 100, 100).w == 0 && flatPlace(1920, 1080, 0, 100).w == 0, "an unknown output or an empty bitmap places nothing");
 }
 
+void panelBoxCases() {
+    struct Case {
+        const char* name;
+        int32_t box[4];
+        int32_t width, height;
+        int32_t expected[4];
+        bool visible;
+    };
+    const Case cases[] = {
+        {"an interior box keeps its pixel coordinates", {5, 7, 14, 18}, 64, 48, {5, 7, 14, 18}, true},
+        {"a box on all four edges covers the output", {0, 0, 64, 48}, 64, 48, {0, 0, 64, 48}, true},
+        {"the last pixel remains a nonempty box", {63, 47, 64, 48}, 64, 48, {63, 47, 64, 48}, true},
+        {"a box partly above and left clips to the origin", {-3, -4, 12, 9}, 64, 48, {0, 0, 12, 9}, true},
+        {"a box partly below and right clips to the output", {50, 40, 80, 60}, 64, 48, {50, 40, 64, 48}, true},
+        {"a box surrounding the output clips to every edge", {-3, -4, 80, 60}, 64, 48, {0, 0, 64, 48}, true},
+        {"a box entirely left clips empty", {-20, 5, -1, 10}, 64, 48, {0, 5, 0, 10}, false},
+        {"a box entirely above clips empty", {5, -20, 10, -1}, 64, 48, {5, 0, 10, 0}, false},
+        {"a box entirely right clips empty", {70, 5, 80, 10}, 64, 48, {64, 5, 64, 10}, false},
+        {"a box entirely below clips empty", {5, 50, 10, 60}, 64, 48, {5, 48, 10, 48}, false},
+        {"a box starting at the right edge has no pixels", {64, 5, 80, 10}, 64, 48, {64, 5, 64, 10}, false},
+        {"a zero-width box has no pixels", {5, 7, 5, 18}, 64, 48, {5, 7, 5, 18}, false},
+        {"a zero-height box has no pixels", {5, 7, 14, 7}, 64, 48, {5, 7, 14, 7}, false},
+        {"inverted horizontal bounds are empty", {14, 7, 5, 18}, 64, 48, {14, 7, 5, 18}, false},
+        {"inverted vertical bounds are empty", {5, 18, 14, 7}, 64, 48, {5, 18, 14, 7}, false},
+        {"an output with no width yields an empty box", {5, 7, 14, 18}, 0, 48, {0, 0, 0, 0}, false},
+        {"an output with no height yields an empty box", {5, 7, 14, 18}, 64, 0, {0, 0, 0, 0}, false},
+        {"a negative output size yields an empty box", {5, 7, 14, 18}, -1, 48, {0, 0, 0, 0}, false},
+        {"extreme coordinates clamp without arithmetic overflow", {INT32_MIN, INT32_MIN, INT32_MAX, INT32_MAX},
+         64, 48, {0, 0, 64, 48}, true},
+    };
+    for (const Case& c : cases) {
+        int32_t box[4] = {c.box[0], c.box[1], c.box[2], c.box[3]};
+        const bool visible = flatClampPanelBox(box, c.width, c.height);
+        check(visible == c.visible && box[0] == c.expected[0] && box[1] == c.expected[1] &&
+                  box[2] == c.expected[2] && box[3] == c.expected[3], c.name);
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -561,9 +640,11 @@ int main(int argc, char** argv) {
     monitorPanelCases();
     noticeCases();
     pageCases();
+    frameGenerationRows();
     restartCases();
     statusCases();
     flatLayoutCases();
+    panelBoxCases();
     std::printf("menu_policy_test: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }

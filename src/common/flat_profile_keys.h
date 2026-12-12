@@ -3,6 +3,8 @@
 // would ignore. Pure and free of any Windows API, so both can include it.
 #pragma once
 
+#include "frame_generation_policy.h"
+
 #include <cstring>
 
 namespace edvr {
@@ -42,14 +44,14 @@ inline bool flatProfileReadsKey(const char* key) {
         std::strcmp(key, "menu.monitor_panel_view") == 0 ||
         std::strcmp(key, "menu.fps_overlay_lock") == 0 ||
         std::strcmp(key, "fix.temporal_aa_model") == 0 ||
+        std::strcmp(key, "fix.render_scale") == 0 ||
         // DittoSR's picture controls (dittosr_engine.cpp). Performance-page rows, dimmed until Anti-aliasing is DittoSR.
         std::strcmp(key, "fix.dittosr_sharpness") == 0 ||
         std::strcmp(key, "fix.dittosr_frame_weight") == 0 ||
         std::strcmp(key, "fix.dittosr_anti_shimmer") == 0 ||
         std::strcmp(key, "fix.dittosr_sharpen") == 0 ||
         // XeSS Frame Generation (xess_fg.cpp, docs\xess-frame-generation-2026-11-12.md): flat-only rows on the Performance tab.
-        std::strcmp(key, "fix.xess_frame_generation") == 0 ||
-        std::strcmp(key, "fix.xess_generated_frames") == 0 ||
+        isFrameGenerationKey(key) ||
         std::strcmp(key, "hotkey.dump_draws") == 0 ||
         // TEMPORARY (GPU pass profile, 2026-10-12): the flat profile reads the same key. Remove with the arc.
         std::strcmp(key, "hotkey.gpu_pass_profile") == 0 ||
@@ -77,6 +79,9 @@ inline bool flatProfileReadsKey(const char* key) {
         // profiles, the Visual tab's Billboards row. Unlisted, getString answers "off" here, which the reader takes for "not stock or steady;
         // running stock", so the row could never turn the fix on.
         std::strcmp(key, "fix.particle_billboard") == 0 ||
+        // Space dust visibility (particle_fix.cpp), live in both profiles and on flat's Visual tab.
+        std::strcmp(key, "fix.supercruise_dust") == 0 ||
+        std::strcmp(key, "fix.normal_space_dust") == 0 ||
         // Normal-space dust appearance (vscreen.cpp): gain adds additive copies, offset copy adds one small viewport-offset copy. Live, Visual tab rows.
         // Unlisted, getFloat returns 0.0f here and the game never sees the setting.
         std::strcmp(key, "fix.normal_space_dust_gain") == 0 ||
@@ -153,7 +158,7 @@ inline bool flatProfileReadsKey(const char* key) {
 // The keys only the flat profile reads: the VR profile ignores them, so VR's Hotkeys page does not list them and VR's duplicate check does not count them
 // (hotkey_capture.cpp hotkeyPageRows, menu.cpp collectOtherHotkeys). Dotted "section.key"; a null key is not one.
 inline bool flatProfileOnlyKey(const char* key) {
-    return key && std::strcmp(key, "hotkey.monitor_panel") == 0;
+    return key && (std::strcmp(key, "hotkey.monitor_panel") == 0 || isFrameGenerationKey(key));
 }
 
 }  // namespace edvr

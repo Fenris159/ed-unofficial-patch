@@ -1521,6 +1521,26 @@ static void switchProfileCases(const std::wstring& scratch) {
         return cfg.switchProfile();
     };
 
+    {
+        const std::wstring dir = freshDir(L"_incoming_flat_scale");
+        if (!writeIni(dir, "[fix]\r\nrender_scale = quality\r\ntemporal_aa = dlss\r\n", L"edup-flat.ini") ||
+            !writeIni(dir, "[fix]\r\nrender_scale = game\r\ntemporal_aa = on\r\n", L"edup.ini")) {
+            fail("incoming flat render scale fixtures", "could not write them");
+        } else {
+            cfg.init(dir);
+            toProfile(RuntimeProfile::Vr);
+            const auto incoming = cfg.flatRenderSettings(true);
+            switchCheck(incoming.scale == "quality" && incoming.temporalMode == "dlss",
+                        "the first flat sizing pass can read the incoming profile", incoming.scale + " / " + incoming.temporalMode);
+            switchCheck(runtimeVrProfile() && cfg.requestedTemporalMode() == "on" && std::string(cfg.iniName()) == "edup.ini",
+                        "reading incoming flat settings leaves active VR settings intact", cfg.iniName());
+            toProfile(RuntimeProfile::Flat);
+            const auto flat = cfg.flatRenderSettings(false);
+            switchCheck(flat.scale == "quality" && flat.temporalMode == "dlss",
+                        "the committed flat profile has the same settings", flat.scale + " / " + flat.temporalMode);
+        }
+    }
+
     // flat present (A), then VR (B): each switch lands on its own file, and a switch bumps the generation once.
     {
         const std::wstring dir = freshDir(L"_switch_flat_then_vr");
@@ -3360,19 +3380,27 @@ int main(int argc, char** argv) {
             pinGraphicsMode(flatDir + L"_localappdata", 0);
             Config::get().init(flatDir);
             if (!runtimeFlatProfile()) fail("flat sharpening reload", "the descriptor did not select flat");
+            check(Config::get().getString("fix.supercruise_dust", "on") == "on",
+                  "flat keeps supercruise dust visible when its key is absent");
+            check(Config::get().getString("fix.normal_space_dust", "on") == "on",
+                  "flat keeps normal-space dust visible when its key is absent");
             expectBool("diag.flat_origin_capture", true, "flat profile permits explicit F1 diagnostic opt-in");
             expectStr("advanced.texture_lod_bias", "-0.75", "edup-flat.ini overrides advanced.texture_lod_bias");
             expectStr("advanced.context_hook_mode", "shared", "edup-flat.ini overrides advanced.context_hook_mode");
             expectFloat("fix.render_sharpness", 0.4f,
                         "the flat file is read first: its 0.4, not edup.ini's 0.9");
-            if (!rewriteIni(flatDir, "[fix]\r\nrender_sharpness = 0\r\n", flatLeaf) ||
+            if (!rewriteIni(flatDir, "[fix]\r\nrender_sharpness = 0\r\nsupercruise_dust = off\r\nnormal_space_dust = on\r\n", flatLeaf) ||
                 !Config::get().reloadIfChanged())
                 fail("flat sharpening reload", "a panel write of 0 did not reload");
             else expectFloat("fix.render_sharpness", 0.0f, "a panel write of 0 is live");
-            if (!rewriteIni(flatDir, "[fix]\r\nrender_sharpness = 0.65\r\n", flatLeaf) ||
+            expectStr("fix.supercruise_dust", "off", "flat reload hides supercruise dust independently");
+            expectStr("fix.normal_space_dust", "on", "flat reload leaves normal-space dust visible");
+            if (!rewriteIni(flatDir, "[fix]\r\nrender_sharpness = 0.65\r\nsupercruise_dust = on\r\nnormal_space_dust = off\r\n", flatLeaf) ||
                 !Config::get().reloadIfChanged())
                 fail("flat sharpening reload", "a panel write of 0.65 did not reload");
             else expectFloat("fix.render_sharpness", 0.65f, "a panel write of 0.65 is live");
+            expectStr("fix.supercruise_dust", "on", "flat reload restores supercruise dust");
+            expectStr("fix.normal_space_dust", "off", "flat reload hides normal-space dust independently");
         }
 
         // Per-user %LOCALAPPDATA%\EDUP settings take priority over game-dir files, while
