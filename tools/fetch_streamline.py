@@ -135,7 +135,11 @@ def check_destination(dest):
         try:
             info = ancestor.stat()
         except FileNotFoundError:
-            continue
+            try:
+                ancestor.lstat()
+            except FileNotFoundError:
+                continue
+            raise ValueError(f"SDK destination crosses a dangling link or reparse point: {ancestor}")
         if not stat.S_ISDIR(info.st_mode):
             raise ValueError(f"SDK destination crosses a non-directory: {ancestor}")
     try:
@@ -317,6 +321,23 @@ def self_test():
             self.assertEqual((target / marker).read_bytes(), header)
             self.assertEqual((target / dll).read_bytes(), self.x64)
             self.assertFalse((self.dest.parent / "missing sdk").exists())
+
+        def test_reject_dangling_ancestor_before_download(self):
+            root = self.dest.parent
+            missing = root / "missing target"
+            dangling = root / "dangling parent"
+            self.link_directory(dangling, missing)
+            self.dest = dangling / "nested" / "test sdk"
+            with mock.patch.object(tempfile, "TemporaryFile", side_effect=AssertionError("invalid ancestor started a download")) as download:
+                for mode in ([], ["--dry-run"]):
+                    with self.subTest(mode=mode):
+                        output = self.run_cli(["--dest", str(self.dest), *mode], 2)
+                        self.assertIn("dangling link or reparse point", output)
+                download.assert_not_called()
+            self.urlopen.assert_not_called()
+            self.assertTrue(dangling.is_symlink())
+            self.assertFalse(missing.exists())
+            self.assertEqual(list(root.iterdir()), [dangling])
 
         def test_reject_non_directory_destination_without_writes(self):
             self.dest.write_bytes(b"existing user data")
