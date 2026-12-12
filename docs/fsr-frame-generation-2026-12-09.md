@@ -2,12 +2,13 @@
 
 ## Status
 
-Implemented for the flat DX12 presenter. Native CI passed at the previous
-head `76f47775c2d0fe1884b547f2688ccca56baaf8a4`
-([run 48608874423](https://github.com/characterecho-sean/ed-unofficial-patch/actions/runs/48608874423));
-that receipt does not validate the subsequent review fixes. Current native
-validation is pending. No AMD, Intel, or NVIDIA hardware flight has been
-performed. DLSS-G remains blocked by its separate engine timing contract.
+Implemented for the flat DX12 presenter. SDK-enabled and SDK-disabled native
+validation and all 22 mutations passed at `631ff81afbbaa7a1cc62177d134777346f6cd5ca`
+([run 48883353761](https://github.com/characterecho-sean/ed-unofficial-patch/actions/runs/48883353761)).
+The subsequent Streamline destination-path fix changes no runtime source;
+native validation of that follow-up is pending. No AMD, Intel, or NVIDIA
+hardware flight has been performed. DLSS-G remains blocked by its separate
+engine timing contract.
 
 Next flight: flat Borderless, recording exact head SHA, GPU, driver and render
 size. Check offered/refused providers (AMD and NVIDIA), FSR4 SR + FG coexistence,
