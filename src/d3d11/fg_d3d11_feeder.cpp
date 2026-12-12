@@ -122,7 +122,7 @@ struct Bridge {
     SharedRenderInputs renderInputs;
     FgD3d11FrameSources sources;
     uint32_t nativeCandidateId = 0, nativeInputsId = 0;
-    uint32_t lastCopiedInputsId = 0;
+    FgCopiedInputHistory copiedHistory;
     // The HUD-less picture: the game's output copy without the HUD layer and before the menus (xessFgNoteHudless).
     ComPtr<ID3D11Texture2D> hudless11;
     ComPtr<IDXGIKeyedMutex> hudlessKey;
@@ -157,7 +157,8 @@ struct Bridge {
         shared12.Reset(); sharedKey.Reset(); shared11.Reset();
         renderInputs = {};
         sources = {};
-        nativeCandidateId = nativeInputsId = lastCopiedInputsId = 0;
+        nativeCandidateId = nativeInputsId = 0;
+        copiedHistory.Clear();
         hudless12.Reset(); hudlessKey.Reset(); hudless11.Reset();
         ui12.Reset(); uiKey.Reset(); ui11.Reset(); uiScratchRtv.Reset(); uiScratchUav.Reset(); uiScratch.Reset();
     }
@@ -425,7 +426,7 @@ bool makeRenderInputs(Bridge& b, UINT width, UINT height) {
         return false;
     }
     inputs = {};
-    b.lastCopiedInputsId = 0;
+    b.copiedHistory.Clear();
     inputs.width = width;
     inputs.height = height;
     char why[192] = "";
@@ -805,7 +806,7 @@ void submitToProxy(Bridge& b) {
         return;
     }
     ComPtr<ID3D12Resource> target;
-    bool tagsAccepted = false;
+    bool tagsAccepted = false, renderAccepted = false;
     const uint32_t id = b.host.FrameId();
     const bool native = b.nativeInputsId == id;
     const bool copied = b.sources.HasTemporal(id);
@@ -843,7 +844,7 @@ void submitToProxy(Bridge& b) {
             render.height = shared.height;
             render.jitter = shared.jitter;
             render.reset.history = shared.reset;
-            b.host.TagRenderInputs(render);
+            renderAccepted = b.host.TagRenderInputs(render);
         }
         tagsAccepted = tagPresentation(b, slot.list.Get());
         hr = slot.list->Close();
@@ -864,7 +865,7 @@ void submitToProxy(Bridge& b) {
     }
     b.handoff.Submitted(slotIndex, done);
     b.host.CommitRenderInputs(tagsAccepted);
-    if (copied && tagsAccepted) b.lastCopiedInputsId = id;
+    if (copied) b.copiedHistory.Submitted(id, renderAccepted, tagsAccepted);
 }
 
 #endif  // EDVR_HAVE_XESS
@@ -1174,7 +1175,7 @@ void fgD3d11PublishTemporalInputs(ID3D11DeviceContext* ctx, const FgD3d11Tempora
     };
     if (!copy(inputs.motion, frame.motion) || !copy(inputs.depth, frame.depth)) return;
     inputs.jitter = {frame.jitterX, frame.jitterY};
-    inputs.reset = frame.reset || b->lastCopiedInputsId == 0 || b->lastCopiedInputsId + 1 != id;
+    inputs.reset = frame.reset || b->copiedHistory.NeedsReset(id);
     b->sources.temporalId = id;
 }
 

@@ -7,6 +7,18 @@ namespace edvr {
 
 enum class FgPresentRoute { Test, Plain, Frame };
 
+class FgCopiedInputHistory {
+public:
+    bool NeedsReset(uint32_t frame) const { return !last_ || last_ + 1 != frame; }
+    void Submitted(uint32_t frame, bool renderAccepted, bool presentationAccepted) {
+        if (renderAccepted && presentationAccepted) last_ = frame;
+    }
+    void Clear() { last_ = 0; }
+
+private:
+    uint32_t last_ = 0;
+};
+
 // The textures are reused across frames. Only writes stamped with the current
 // present id are eligible for tags, and the UI is meaningful only with the
 // matching HUD-less color.

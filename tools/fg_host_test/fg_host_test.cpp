@@ -52,6 +52,22 @@ void testCurrentFrameSources() {
     check(sources.HasHudless(15) && !sources.ComposedUi(15), "current HUD-less color without a current UI texture uses empty UI");
 }
 
+void testCopiedInputHistory() {
+    FgCopiedInputHistory history;
+    check(history.NeedsReset(7), "the first copied frame resets history");
+    history.Submitted(7, true, true);
+    check(!history.NeedsReset(8), "accepted render and presentation inputs preserve sequential history");
+    history.Submitted(8, false, true);
+    check(history.NeedsReset(9), "rejected motion and depth force reset despite accepted presentation tags");
+    history.Submitted(9, true, true);
+    history.Submitted(10, true, false);
+    check(history.NeedsReset(11), "rejected presentation tags also force reset");
+    history.Submitted(11, true, true);
+    check(!history.NeedsReset(12) && history.NeedsReset(13), "history recovers after acceptance but not across a gap");
+    history.Clear();
+    check(history.NeedsReset(12), "resize clears copied-input history");
+}
+
 void testFallback() {
     FgFeederPresentation present;
     for (unsigned i = 0; i < 30; ++i) present.RecordCopy(false);
@@ -183,6 +199,7 @@ int main(int argc, char** argv) {
     }
     testSubmittedTags();
     testCurrentFrameSources();
+    testCopiedInputHistory();
     testDroppedFrameHistory();
     testFallback();
     testHandoff();
