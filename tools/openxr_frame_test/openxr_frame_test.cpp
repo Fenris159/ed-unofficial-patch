@@ -16,6 +16,7 @@ int main() {
 #include "../../src/openxr/loading_state.h"
 #include "../../src/openxr/frame_cycle_stats.h"
 #include "../../src/openxr/native_trace.h"
+#include "native_frame_config_cache_checks.h"
 
 #include <algorithm>
 #include <string>
@@ -949,6 +950,7 @@ int main(int argc, char** argv) {
   if (argc == 2 && std::strcmp(argv[1], "--dry-run") == 0) { std::puts("Would test injected OpenXR frame boundary; no runtime or files."); return 0; }
   if (argc != 2 || std::strcmp(argv[1], "--self-test") != 0) return 2;
   eyeFrameStateCases(check);
+  native_frame_config_cache_test::run(check);
   gateTest(); boundedBlockedGateTest(); frameBoundaryTest(); publishFinishPairSplitTest(); frameEndOwnerBodyStatsTest();
   frameEndOwnerBodyRaceTest();
   latePacingSteadyTest(); latePacingSkippedPeriodTest(); latePacingPeriodChangeTest();
