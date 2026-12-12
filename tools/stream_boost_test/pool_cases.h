@@ -145,10 +145,17 @@ int runPoolCases() {
     }
     for (unsigned busy = 0; busy < 5; ++busy) {
         PoolFixture f;
-        if (busy == 0) putPool(f.pool, kOffFresPoolAlloc, uint64_t(15));
+        if (busy == 0) {
+            putPool(f.pool, kOffFresPoolAlloc, uint64_t(15));
+            putPool(f.pool, kOffFresPoolFree, uint64_t(15));
+        }
         if (busy == 1) putPool(f.pool, kOffFresPoolFree, uint64_t(15));
         if (busy == 2) putPool(f.active, kOffFresActiveCount, uint64_t(1));
-        if (busy == 3) putPool(f.pool, kOffFresPoolCap, uint64_t(8));
+        if (busy == 3) {
+            putPool(f.pool, kOffFresPoolAlloc, uint64_t(8));
+            putPool(f.pool, kOffFresPoolFree, uint64_t(8));
+            putPool(f.pool, kOffFresPoolCap, uint64_t(8));
+        }
         if (busy == 4) putPool(f.pool, kOffFresPoolCap, uint64_t(63));
         PoolSnapshot before{};
         checkPool(!resizePool(exeBase, f, before) && f.setters == 0 && !before.valid,
