@@ -59,6 +59,19 @@ private:
     unsigned drops_ = 0;
 };
 
+// True when a successful SetFullscreenState call may have changed exclusive
+// fullscreen state or leaves an unsynced DXGI transition (e.g. Alt+Enter since
+// the last Present). Only a proven no-op (cached and live DXGI states both
+// already match the requested state, with no fullscreen target output) skips
+// the forced ResizeBuffers and shared-texture rebuild.
+inline bool fgFullscreenTransitionNeedsResize(bool cachedFullscreen, bool haveCurrentFullscreen,
+                                              bool currentFullscreen, bool requestedFullscreen,
+                                              bool hasTarget = false) {
+    if (!haveCurrentFullscreen) return true;
+    if (cachedFullscreen != requestedFullscreen || currentFullscreen != requestedFullscreen) return true;
+    return requestedFullscreen && hasTarget;
+}
+
 // The D3D11 queue alone signals in. The D3D12 queue alone signals out,
 // including drain signals. Only submitted copies publish a slot or lastOut.
 class FgD3d11Handoff {

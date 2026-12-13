@@ -30,6 +30,7 @@ public:
 
     IDXGISwapChain4* Presenter() const;
     IDXGIFactory2* Factory() const;
+    const char* Tag() const;
     bool Tearing() const;
     uint32_t FrameId() const;
     bool HudlessMode() const;

@@ -120,23 +120,57 @@ void testFsrRuntimeBoundary() {
         std::printf("FSR fixture presenter refusal: %s\n", why);
         swap.Reset(); backend->Shutdown(); otherClient.destroy(&sr, nullptr); DestroyWindow(window); return;
     }
-    const auto texture = [&](DXGI_FORMAT format) {
+    const auto texture = [&](DXGI_FORMAT format, uint32_t width = 8, uint32_t height = 8) {
         ComPtr<ID3D12Resource> resource;
         D3D12_HEAP_PROPERTIES heap{}; heap.Type = D3D12_HEAP_TYPE_DEFAULT;
         D3D12_RESOURCE_DESC rd{};
         rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-        rd.Width = rd.Height = 8; rd.DepthOrArraySize = rd.MipLevels = 1;
+        rd.Width = width; rd.Height = height; rd.DepthOrArraySize = rd.MipLevels = 1;
         rd.Format = format; rd.SampleDesc.Count = 1;
         check(SUCCEEDED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &rd,
             D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(resource.GetAddressOf()))), "the fixture texture is allocated");
         return resource;
     };
     auto motion = texture(DXGI_FORMAT_R16G16_FLOAT), depth = texture(DXGI_FORMAT_R32_FLOAT);
+    auto bigMotion = texture(DXGI_FORMAT_R16G16_FLOAT, 16, 16), bigDepth = texture(DXGI_FORMAT_R32_FLOAT, 16, 16);
     auto color = texture(desc.Format), hold = texture(desc.Format), follow = texture(desc.Format), ui = texture(desc.Format);
-    ComPtr<ID3D12CommandAllocator> allocator;
-    ComPtr<ID3D12GraphicsCommandList> list;
-    device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(allocator.GetAddressOf()));
-    device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr, IID_PPV_ARGS(list.GetAddressOf()));
+    ComPtr<ID3D12CommandAllocator> allocator, genAllocator;
+    ComPtr<ID3D12GraphicsCommandList> list, genList;
+    ComPtr<ID3D12Fence> feederFence;
+    HANDLE feederEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    uint64_t feederFenceValue = 0;
+    const bool listsReady =
+        SUCCEEDED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(allocator.GetAddressOf()))) &&
+        SUCCEEDED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr, IID_PPV_ARGS(list.GetAddressOf()))) &&
+        SUCCEEDED(list->Close()) &&
+        SUCCEEDED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(genAllocator.GetAddressOf()))) &&
+        SUCCEEDED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, genAllocator.Get(), nullptr, IID_PPV_ARGS(genList.GetAddressOf()))) &&
+        SUCCEEDED(genList->Close()) &&
+        SUCCEEDED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(feederFence.GetAddressOf()))) &&
+        feederEvent != nullptr;
+    check(listsReady, "the fixture feeder command lists and sync fence are created");
+    if (!listsReady) {
+        if (feederEvent) CloseHandle(feederEvent);
+        swap.Reset(); backend->Shutdown(); otherClient.destroy(&sr, nullptr); DestroyWindow(window); return;
+    }
+    const auto drainFeeder = [&]() {
+        if (feederFenceValue && feederFence->GetCompletedValue() < feederFenceValue) {
+            feederFence->SetEventOnCompletion(feederFenceValue, feederEvent);
+            WaitForSingleObject(feederEvent, 5000);
+        }
+    };
+    const auto beginFeeder = [&]() {
+        drainFeeder();
+        check(SUCCEEDED(allocator->Reset()) && SUCCEEDED(list->Reset(allocator.Get(), nullptr)),
+              "the fixture feeder command list resets cleanly");
+    };
+    const auto submitFeeder = [&]() {
+        check(SUCCEEDED(list->Close()), "the fixture feeder copy list closes cleanly");
+        ID3D12CommandList* cmdLists[] = {list.Get()};
+        queue->ExecuteCommandLists(1, cmdLists);
+        const uint64_t done = ++feederFenceValue;
+        check(SUCCEEDED(queue->Signal(feederFence.Get(), done)), "the fixture feeder copy signals completion");
+    };
     float rows[6][4] = {{2, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 0, 1},
                          {0, 0, .25f, 0}, {0, 0, 1, 0}, {12, -3, 40, 0}};
     FgRenderInputs render;
@@ -149,39 +183,81 @@ void testFsrRuntimeBoundary() {
     picture.list = list.Get(); picture.width = picture.height = 8;
     picture.color.resource = color.Get(); picture.uiTexture.resource = ui.Get();
     // Each source represents the feeder's existing composed picture; AMD's
-    // extraction route must retain color including menus and select exactly
-    // the current HOLD/FOLLOW/on-foot HUD-less receipt.
-    for (uint32_t id = 1; id <= 3; ++id) {
+    // extraction route must retain color including menus and copy the current
+    // HOLD/FOLLOW/on-foot HUD-less picture into a private per-slot ring texture.
+    FfxFixtureReceipt beforeLoop; receipt(&beforeLoop);
+    void* seenHudless[4]{};
+    for (uint32_t id = 1; id <= 4; ++id) {
         render.frameId = picture.frameId = id;
         picture.hudless.resource = id == 2 ? follow.Get() : hold.Get();
         picture.hud.motion = id == 2 ? FgHudMotion::Follow : FgHudMotion::Hold;
         picture.hud.onFoot = id == 3;
+        beginFeeder();
         check(backend->TagRenderInputs(render) && backend->TagPresentation(picture).hudlessAccepted,
               "current render and HUD composition inputs are accepted");
+        submitFeeder();
         backend->SetEnabled(true, id, "fixture");
         backend->BeginPresent(id, true);
         ffxDispatchDescFrameGeneration params{};
         params.header.type = FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATION;
-        params.commandList = list.Get(); params.frameID = id; params.numGeneratedFrames = 1;
+        params.commandList = genList.Get(); params.frameID = id; params.numGeneratedFrames = 1;
         params.presentColor = ffxApiGetResourceDX12(color.Get(), FFX_API_RESOURCE_STATE_COMPUTE_READ);
         check(generate(&params) == FFX_API_RETURN_OK, "the SDK generation callback dispatches the current prepared frame");
         const auto status = backend->EndPresent(id, true);
         FfxFixtureReceipt got; receipt(&got);
-        check(got.enabled && got.hudless == picture.hudless.resource && got.presentColor == color.Get() &&
-                  got.uiRegistrations == 0 && !status.valid,
+        seenHudless[id - 1] = got.hudless;
+        check(got.enabled && got.hudless != nullptr && got.hudless != picture.hudless.resource &&
+                  got.presentColor == color.Get() && got.uiRegistrations == 0 && !status.valid,
               "HOLD/FOLLOW and on-foot+menus use current HUD extraction without double UI composition or guessed counts");
     }
     FfxFixtureReceipt got; receipt(&got);
-    check(got.width == 8 && got.height == 8 && got.prepares == 3 && got.generates == 3 && got.orderErrors == 0 &&
+    check(seenHudless[0] != seenHudless[1] && seenHudless[1] != seenHudless[2] &&
+              seenHudless[0] != seenHudless[2] && seenHudless[3] == seenHudless[0],
+          "consecutive frames use distinct private HUD-less ring textures and recycle safely");
+    check(got.waits == beforeLoop.waits,
+          "steady-state presentation never stalls on WAIT_FOR_PRESENTS_DX12");
+    check(got.width == 8 && got.height == 8 && got.prepares == 4 && got.generates == 4 && got.orderErrors == 0 &&
               got.nearPlane == FLT_MAX && got.farPlane == .25f && got.meters == 1 && got.frameMs == 20 &&
               got.position[0] == 12 && got.position[1] == -3 && got.position[2] == 40 &&
               got.right[0] == 1 && got.up[1] == 1 && got.forward[2] == 1 &&
               std::abs(got.fov - 1.57079633f) < 1.e-6f && got.jitterX == .25f && got.jitterY == -.5f &&
               got.motionX == 1 && got.motionY == 1 && got.reset,
           "AMD receives physical camera/jitter/reset/motion inputs in Configure-Prepare-Generate order");
+
+    // Pipelined out-of-order callback: BeginPresent(N) -> EndPresent(N) ->
+    // BeginPresent(N+1) -> Generate(N), followed by Generate(N+1).
+    render.frameId = picture.frameId = 5;
+    picture.hudless.resource = hold.Get();
+    beginFeeder();
+    check(backend->TagRenderInputs(render) && backend->TagPresentation(picture).hudlessAccepted,
+          "pipelined frame N inputs are accepted");
+    submitFeeder();
+    backend->BeginPresent(5, true);
+    backend->EndPresent(5, true);
+    render.frameId = picture.frameId = 6;
+    picture.hudless.resource = follow.Get();
+    beginFeeder();
+    check(backend->TagRenderInputs(render) && backend->TagPresentation(picture).hudlessAccepted,
+          "pipelined frame N+1 inputs are accepted");
+    submitFeeder();
+    backend->BeginPresent(6, true);
+    ffxDispatchDescFrameGeneration pipelined{};
+    pipelined.header.type = FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATION;
+    pipelined.commandList = genList.Get(); pipelined.frameID = 5; pipelined.numGeneratedFrames = 1;
+    pipelined.presentColor = ffxApiGetResourceDX12(color.Get(), FFX_API_RESOURCE_STATE_COMPUTE_READ);
+    check(generate(&pipelined) == FFX_API_RETURN_OK && !fsrFgBackendFailed(*backend),
+          "pipelined out-of-order generation callback for frame N succeeds after BeginPresent(N+1)");
+    pipelined.frameID = 6;
+    check(generate(&pipelined) == FFX_API_RETURN_OK && !fsrFgBackendFailed(*backend),
+          "generation callback for frame N+1 succeeds after pipelined frame N");
+    backend->EndPresent(6, true);
+    receipt(&got);
+    check(got.prepares == 6 && got.generates == 6 && got.orderErrors == 0 && got.waits == beforeLoop.waits,
+          "pipelined callbacks preserve Prepare-Generate order without present waits");
+
     ffxDispatchDescFrameGeneration deferred{};
     deferred.header.type = FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATION;
-    deferred.commandList = list.Get(); deferred.frameID = 3; deferred.numGeneratedFrames = 1;
+    deferred.commandList = genList.Get(); deferred.frameID = 6; deferred.numGeneratedFrames = 1;
     deferred.presentColor = ffxApiGetResourceDX12(color.Get(), FFX_API_RESOURCE_STATE_COMPUTE_READ);
     check(invalidGenerate(&deferred, 0) == FFX_API_RETURN_ERROR_PARAMETER,
           "a null callback user is rejected before dereference");
@@ -190,27 +266,48 @@ void testFsrRuntimeBoundary() {
     check(invalidGenerate(&deferred, 2) == FFX_API_RETURN_ERROR_PARAMETER,
           "a null callback command list is rejected before resource transitions");
     receipt(&got);
-    check(got.generates == 3 && !fsrFgBackendFailed(*backend),
+    check(got.generates == 6 && !fsrFgBackendFailed(*backend),
           "malformed callback inputs never reach AMD dispatch or invalidate the current prepared frame");
     defer(&deferred);
     fsrFgBackendPause(*backend);
     const bool finished = finish() == FFX_API_RETURN_OK;
     receipt(&got);
-    check(finished && !fsrFgBackendFailed(*backend) && got.generates == 4 && !got.enabled,
+    check(finished && !fsrFgBackendFailed(*backend) && got.generates == 7 && !got.enabled,
           "an SDK worker callback drains without holding its dispatch mutex during Pause");
-    backend->SetEnabled(true, 4, "fixture resumes");
+    backend->SetEnabled(true, 7, "fixture resumes");
     // Current picture + stale render metadata must disable interpolation.
-    picture.frameId = 4;
+    picture.frameId = 7;
+    beginFeeder();
     backend->TagPresentation(picture);
-    backend->BeginPresent(4, true);
-    backend->EndPresent(4, true);
+    submitFeeder();
+    backend->BeginPresent(7, true);
+    backend->EndPresent(7, true);
     receipt(&got);
-    check(!got.enabled && got.prepares == 3, "stale render tags fail open to the composed rendered picture");
+    check(!got.enabled && got.prepares == 6, "stale render tags fail open to the composed rendered picture");
+    // Supersampled render size above maxRenderSize disables interpolation cleanly.
+    FgRenderInputs bigRender = render;
+    bigRender.frameId = picture.frameId = 8;
+    bigRender.width = bigRender.height = 16;
+    bigRender.motion.resource = bigMotion.Get();
+    bigRender.depth.resource = bigDepth.Get();
+    beginFeeder();
+    check(backend->TagRenderInputs(bigRender) && backend->TagPresentation(picture).hudlessAccepted,
+          "oversized render inputs tag cleanly before display-size gating");
+    submitFeeder();
+    backend->BeginPresent(8, true);
+    backend->EndPresent(8, true);
+    receipt(&got);
+    check(!got.enabled && got.prepares == 6 && !fsrFgBackendFailed(*backend),
+          "render size exceeding maxRenderSize disables interpolation without faulting");
     fault(FfxFixtureFault::Prepare);
-    render.frameId = picture.frameId = 5;
-    backend->TagRenderInputs(render); backend->TagPresentation(picture); backend->BeginPresent(5, true);
+    render.frameId = picture.frameId = 9;
+    beginFeeder();
+    backend->TagRenderInputs(render);
+    backend->TagPresentation(picture);
+    submitFeeder();
+    backend->BeginPresent(9, true);
     fault(FfxFixtureFault::None);
-    backend->EndPresent(5, true);
+    backend->EndPresent(9, true);
     receipt(&got);
     check(fsrFgBackendFailed(*backend) && !got.enabled, "a runtime preparation failure disables generation for fallback");
     swap.Reset();
@@ -234,14 +331,14 @@ void testFsrRuntimeBoundary() {
         check(SUCCEEDED(swap->ResizeBuffers(3, 16, 16, desc.Format, 0)), "the fixture resizes its presenter");
         FfxFixtureReceipt before; receipt(&before);
         fault(resizeFault);
-        backend->BeginPresent(6, false);
+        backend->BeginPresent(10, false);
         receipt(&got);
         check(fsrFgBackendFailed(*backend) && got.destroys == before.destroys + 1 &&
                   got.creates == before.creates + (resizeFault == FfxFixtureFault::Create ? 1u : 0u),
               "resize failures stop generation and a failed destroy never creates a replacement");
         const auto failed = got;
         fault(FfxFixtureFault::None);
-        backend->EndPresent(6, false);
+        backend->EndPresent(10, false);
         fsrFgBackendPause(*backend);
         swap.Reset();
         backend->Shutdown();
@@ -256,7 +353,9 @@ void testFsrRuntimeBoundary() {
                   "a refused resize creation releases the safely drained swap context without configuring a missing FG context");
         }
     }
-    list->Close();
+    drainFeeder();
+    CloseHandle(feederEvent);
+    genList.Reset(); genAllocator.Reset();
     list.Reset(); allocator.Reset();
     DestroyWindow(window);
 }

@@ -104,6 +104,7 @@ using XessFgShipPose = FgHudPose;
 bool xessFgHudFollows(const XessFgShipPose& ship);
 
 bool fgD3d11HasFeeder();
+const char* fgD3d11LogTag();
 
 struct FgSessionBackend {
     FgChoice choice = FgChoice::Off;

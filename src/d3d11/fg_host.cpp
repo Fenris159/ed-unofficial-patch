@@ -37,8 +37,8 @@ std::atomic<const char*> g_presentWhy{nullptr};
 struct FgHost::State {
     State(std::unique_ptr<IFgBackend> implementation, const char* logTag, const char* missingInputsReason,
           const char* statusName)
-        : backend(std::move(implementation)), tag(logTag), missingInputs(missingInputsReason),
-          statusLabel(statusName), tally(statusName) {}
+        : backend(std::move(implementation)), tag(logTag && logTag[0] ? logTag : "fg"),
+          missingInputs(missingInputsReason), statusLabel(statusName), tally(statusName) {}
 
     std::unique_ptr<IFgBackend> backend;
     const char* tag;
@@ -130,6 +130,7 @@ void FgHost::StopPresentation() {
 
 IDXGISwapChain4* FgHost::Presenter() const { return state_->proxy.Get(); }
 IDXGIFactory2* FgHost::Factory() const { return state_->factory.Get(); }
+const char* FgHost::Tag() const { return state_->tag; }
 bool FgHost::Tearing() const { return state_->tearing; }
 uint32_t FgHost::FrameId() const { return state_->frames.Id(); }
 bool FgHost::HudlessMode() const { return state_->backend->HudlessMode(); }

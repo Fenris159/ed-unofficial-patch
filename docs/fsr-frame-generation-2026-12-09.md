@@ -2,28 +2,34 @@
 
 ## Status
 
-Implemented for the flat DX12 presenter. SDK-enabled and SDK-disabled native
-validation and all 22 mutations passed at `631ff81afbbaa7a1cc62177d134777346f6cd5ca`
-([run 48883353761](https://github.com/characterecho-sean/ed-unofficial-patch/actions/runs/48883353761)).
-The subsequent Streamline destination-path fix changes no runtime source;
-native validation of that follow-up is pending. No AMD, Intel, or NVIDIA
-hardware flight has been performed. DLSS-G remains blocked by its separate
-engine timing contract.
+Implemented for the flat DX12 presenter. RC1 hardware flights (`sipertruk` on
+RX 6700 with provider `3.1.6`, and `Space Pope Duce` on RX 9070 XT with
+provider `4.0.2`) confirmed provider initialization and interpolation but hit
+severe frame-pacing stalls from calling `WAIT_FOR_PRESENTS_DX12` and draining
+the direct queue in `EndPresent()` on every rendered frame.
 
-Next flight: flat Borderless, recording exact head SHA, GPU, driver and render
-size. Check offered/refused providers (AMD and NVIDIA), FSR4 SR + FG coexistence,
-HUD-less HOLD/FOLLOW and on-foot menus, resize/fullscreen/device-loss recovery,
-queue failures, and the per-frame drain cost. Preserve the build-verified log
-and observed image/pacing results. These are merge gates, not CI claims.
+The backend now uses a 3-slot D3D12 ring of private input texture copies
+(`motion`, `depth`, `hudless`) and `PrepareV2` command allocators/lists with a
+GPU-only fence signal in `EndPresent()`, removing per-frame CPU waits. Native
+Windows validation (including the 19-mutation suite) and an RC2 AMD/NVIDIA
+hardware flight of this ring-buffer revision are pending. DLSS-G remains blocked
+by its separate engine timing contract.
+
+Next flight: flat Borderless on AMD (and NVIDIA), recording exact head SHA,
+GPU, driver, render size, and frame-pacing/latency results. Verify smooth 2x
+pacing without `WAIT_FOR_PRESENTS_DX12` stalls, FSR4 SR + FG coexistence,
+HUD-less HOLD/FOLLOW and on-foot menus, supersampling > 1.0x diagnostics,
+resize/fullscreen/device-loss recovery, and queue failures. Preserve the
+build-verified log and observed image/pacing results.
 
 Temporary keys: none added by this arc. `fix.frame_generation` and
 `fix.frame_generation_multiplier` are the approved settings; the shipped
-selector remains commented. Any diagnostic settings enabled for the flight
-must be recorded and restored afterward. Open hardware hypotheses are provider
-support, image quality, recovery and drain cost; none is ruled out by WARP.
+selector remains commented. Open hardware hypotheses are RC2 pacing/latency
+under the 3-slot ring, NVIDIA provider support, image quality, and recovery;
+none is ruled out by WARP.
 
-The #363–#367 prerequisites remain unmerged stack scope. Narrow the PR diff
-after they land; their branches and history are retained.
+The #363–#367 prerequisites have been merged into this branch; narrow the PR
+diff after they land on `development`.
 
 The backend asks AMD's pinned runtime for providers on the actual device,
 creates one of those contexts, and confirms the selected provider. Adapter
@@ -48,12 +54,25 @@ composition is a different SDK alternative and is not implemented here.
 
 ## Ordering and lifetime
 
-A backend-owned command list runs preparation on the presenter's direct
-queue, after the feeder submission. Every enabled frame follows Configure,
-PrepareV2, then the SDK generation callback. Interpolation uses the direct
-queue; presentation and composition belong to AMD's swap chain. SDK presents
-and the direct queue drain before the feeder's single shared resource set
-can be reused. This conservative synchronization needs performance flights.
+A 3-slot backend-owned ring isolates each in-flight frame's `PrepareV2` command
+allocator/list and private `DEFAULT`-heap copies of `motion`, `depth`, and
+`hudless` (kept in `D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE`).
+`TagRenderInputs()` and `TagPresentation()` copy the feeder's single shared
+textures into the current frame's slot on the feeder's own command list, so the
+feeder's existing `out12` GPU signal protects its shared textures with no
+feeder sync changes. Every enabled frame follows Configure (passing the slot's
+private `hudless` copy), PrepareV2 on the slot's command list on the direct
+queue, then the SDK generation callback matched by `frameID` across armed ring
+slots so pipelined callbacks succeed even after the next frame's `BeginPresent`.
+
+In steady state, `EndPresent()` signals a GPU-only fence on the direct queue
+for the slot and never blocks the CPU or calls `WAIT_FOR_PRESENTS_DX12` (RC1
+hardware flights on RX 6700 `3.1.6` and RX 9070 XT `4.0.2` showed per-frame
+`EndPresent() -> Drain()` stalled presentation). Slot reuse three frames later
+polls the slot's fence (waiting only if the GPU is still behind, or calling
+`WAIT_FOR_PRESENTS_DX12` outside the callback mutex only if an async callback
+did not finish synchronously before `EndPresent()`). Full `Drain()` remains
+restricted to resize, `Pause()`, and `Shutdown()`.
 [Pinned AMD call order](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/docs/techniques/frame-interpolation-ml.md#call-order),
 [resource lifetime](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/docs/techniques/frame-interpolation-api.md#resource-lifetime)
 

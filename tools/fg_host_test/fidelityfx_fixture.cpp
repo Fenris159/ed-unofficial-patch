@@ -18,7 +18,9 @@ struct Context {
     ffxCreateContextDescHeader* create = nullptr;
     bool fg = false;
     uint64_t id = 17;
-    uint64_t configuredFrame = 0, preparedFrame = 0;
+    uint64_t configuredFrame = 0;
+    uint64_t preparedFrames[4]{};
+    uint32_t preparedCount = 0;
     FfxApiFrameGenerationDispatchFunc callback = nullptr;
     void* user = nullptr;
 };
@@ -168,7 +170,8 @@ extern "C" ffxReturnCode_t ffxDispatch(ffxContext* value, const ffxDispatchDescH
         if (fault == FfxFixtureFault::Prepare) return FFX_API_RETURN_ERROR;
         const auto* prepare = reinterpret_cast<const ffxDispatchDescFrameGenerationPrepareV2*>(desc);
         if (context->configuredFrame != prepare->frameID) ++receipt.orderErrors;
-        context->preparedFrame = prepare->frameID;
+        context->preparedFrames[context->preparedCount % 4] = prepare->frameID;
+        ++context->preparedCount;
         ++receipt.prepares;
         receipt.nearPlane = prepare->cameraNear; receipt.farPlane = prepare->cameraFar;
         receipt.fov = prepare->cameraFovAngleVertical; receipt.meters = prepare->viewSpaceToMetersFactor;
@@ -184,7 +187,15 @@ extern "C" ffxReturnCode_t ffxDispatch(ffxContext* value, const ffxDispatchDescH
     if (desc->type == FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATION) {
         if (fault == FfxFixtureFault::Generate) return FFX_API_RETURN_ERROR;
         const auto* generate = reinterpret_cast<const ffxDispatchDescFrameGeneration*>(desc);
-        if (generate->frameID != context->preparedFrame || generate->numGeneratedFrames != 1) ++receipt.orderErrors;
+        bool prepared = false;
+        const uint32_t entries = context->preparedCount < 4 ? context->preparedCount : 4;
+        for (uint32_t i = 0; i < entries; ++i) {
+            if (context->preparedFrames[i] == generate->frameID) {
+                prepared = true;
+                break;
+            }
+        }
+        if (!prepared || generate->numGeneratedFrames != 1) ++receipt.orderErrors;
         ++receipt.generates;
         receipt.presentColor = generate->presentColor.resource;
         return FFX_API_RETURN_OK;

@@ -2129,7 +2129,7 @@ bool createBridged(void* factory, IUnknown* device, HWND realWindow, UINT width,
             return true;
         }
         // Unhooked, nothing would ever reach the real window: undo the bridge.
-        Log::get().note("xess-fg: the bridged swap chain could not be hooked; made the usual way instead");
+        Log::get().note("%s: the bridged swap chain could not be hooked; made the usual way instead", fgD3d11LogTag());
     }
     if (SUCCEEDED(made) && *out) { (*out)->Release(); *out = nullptr; }
     xessFgAbandon();
@@ -3396,7 +3396,7 @@ void hookSwapChain(IDXGISwapChain* swapChain) {
         if (prefix > kSwap1GetHwnd)
             fgHooks += s.swapChainHook.replace(kSwap1GetHwnd, &hookedFgGetHwnd,
                                                reinterpret_cast<void**>(&g_realGetHwnd)) ? 1u : 0u;
-        Log::get().note("xess-fg: window query hooks installed: %u of 9 (table prefix %zu)", fgHooks, prefix);
+        Log::get().note("%s: window query hooks installed: %u of 9 (table prefix %zu)", fgD3d11LogTag(), fgHooks, prefix);
     }
     if (!s.swapChainHook.commit()) {
         s.swapChainHook.uninstall();

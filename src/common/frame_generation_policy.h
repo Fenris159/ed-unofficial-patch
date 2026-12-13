@@ -75,18 +75,68 @@ struct FgCandidates {
     bool fsr = false;
 };
 
-// Auto prefers a vendor runtime to the portable fallback. An explicit
-// request can only activate that choice.
-inline constexpr FgChoice selectFrameGeneration(FgRequest request, FgCandidates candidates) {
-    if (candidates.dlss && (request.choice == FgChoice::Dlss || request.choice == FgChoice::Auto)) return FgChoice::Dlss;
-    if (candidates.fsr && (request.choice == FgChoice::Fsr || request.choice == FgChoice::Auto)) return FgChoice::Fsr;
-    if (candidates.xess && (request.choice == FgChoice::Xess || request.choice == FgChoice::Auto)) return FgChoice::Xess;
-    return FgChoice::Off;
+enum class FgAdapterVendor { Unknown, Nvidia, Amd, Intel };
+
+inline constexpr FgAdapterVendor fgAdapterVendorFromId(uint32_t vendorId) {
+    switch (vendorId) {
+        case 0x10DEu: return FgAdapterVendor::Nvidia;
+        case 0x1002u: return FgAdapterVendor::Amd;
+        case 0x8086u: return FgAdapterVendor::Intel;
+        default: return FgAdapterVendor::Unknown;
+    }
+}
+
+// Auto prefers the adapter's native vendor runtime before fallbacks. An
+// explicit request can only activate that choice.
+inline constexpr FgChoice selectFrameGeneration(FgRequest request, FgCandidates candidates,
+                                                FgAdapterVendor vendor = FgAdapterVendor::Unknown) {
+    switch (request.choice) {
+        case FgChoice::Dlss: return candidates.dlss ? FgChoice::Dlss : FgChoice::Off;
+        case FgChoice::Fsr: return candidates.fsr ? FgChoice::Fsr : FgChoice::Off;
+        case FgChoice::Xess: return candidates.xess ? FgChoice::Xess : FgChoice::Off;
+        case FgChoice::Auto:
+            switch (vendor) {
+                case FgAdapterVendor::Nvidia:
+                    if (candidates.dlss) return FgChoice::Dlss;
+                    if (candidates.xess) return FgChoice::Xess;
+                    if (candidates.fsr) return FgChoice::Fsr;
+                    return FgChoice::Off;
+                case FgAdapterVendor::Amd:
+                    if (candidates.fsr) return FgChoice::Fsr;
+                    if (candidates.xess) return FgChoice::Xess;
+                    if (candidates.dlss) return FgChoice::Dlss;
+                    return FgChoice::Off;
+                case FgAdapterVendor::Intel:
+                    if (candidates.xess) return FgChoice::Xess;
+                    if (candidates.fsr) return FgChoice::Fsr;
+                    if (candidates.dlss) return FgChoice::Dlss;
+                    return FgChoice::Off;
+                case FgAdapterVendor::Unknown:
+                default:
+                    if (candidates.dlss) return FgChoice::Dlss;
+                    if (candidates.fsr) return FgChoice::Fsr;
+                    if (candidates.xess) return FgChoice::Xess;
+                    return FgChoice::Off;
+            }
+        default:
+            return FgChoice::Off;
+    }
 }
 
 inline constexpr bool keepFrameGeneration(FgRequest request, FgChoice installed) {
     return installed != FgChoice::Off &&
            (request.choice == installed || request.choice == FgChoice::Auto);
+}
+
+enum class FgSessionLifecycle { Active, Pause, Retire };
+
+// Leaving the flat profile retires the session backend permanently. Changing
+// the restart-only selector while staying in flat only pauses generation so
+// stepping back to the session backend resumes without restarting.
+inline constexpr FgSessionLifecycle frameGenerationSessionLifecycle(
+    bool flatProfile, FgRequest request, FgChoice installed) {
+    if (!flatProfile) return FgSessionLifecycle::Retire;
+    return keepFrameGeneration(request, installed) ? FgSessionLifecycle::Active : FgSessionLifecycle::Pause;
 }
 
 inline constexpr uint32_t clampGeneratedFrames(uint32_t requested, uint32_t runtimeMaximum) {
