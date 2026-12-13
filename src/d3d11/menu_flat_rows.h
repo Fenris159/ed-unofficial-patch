@@ -21,6 +21,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include "../common/temporal_mode.h"
+
 namespace edvr {
 
 enum class FlatRowRead { Allowlist, RequestedMode };
@@ -33,16 +35,19 @@ struct FlatPageRow {
 
 inline constexpr FlatPageRow kFlatPageRows[] = {
     {"fix", "temporal_aa",       FlatRowRead::RequestedMode},
+    {"fix", "render_scale",      FlatRowRead::Allowlist},
     {"fix", "temporal_aa_model", FlatRowRead::Allowlist},
     // DittoSR's picture controls, under the DLSS preset and dimmed unless Anti-aliasing is DittoSR (menu.cpp). `menu performance`, so VR's page has them too.
     {"fix", "dittosr_sharpness", FlatRowRead::Allowlist},
     {"fix", "dittosr_frame_weight", FlatRowRead::Allowlist},
     {"fix", "dittosr_anti_shimmer", FlatRowRead::Allowlist},
     {"fix", "dittosr_sharpen", FlatRowRead::Allowlist},
-    // XeSS Frame Generation (2026-11-12): flat only (`menu flat_performance`), dimmed unless the flat AA mode is XeSS (xessFgToggleRowDim), the frames
+    // XeSS Frame Generation: flat only (`menu flat_performance`), dimmed with AA Off (xessFgToggleRowDim), the frames
     // row dimmed as well while the toggle is off. The tab's order is edvr.ini's: they sit under the DLSS preset row there.
     {"fix", "xess_frame_generation", FlatRowRead::Allowlist},
     {"fix", "xess_generated_frames", FlatRowRead::Allowlist},
+    {"fix", "frame_generation", FlatRowRead::Allowlist},
+    {"fix", "frame_generation_multiplier", FlatRowRead::Allowlist},
     {"fix", "render_sharpness",  FlatRowRead::Allowlist},
     {"fix", "ui_quality",        FlatRowRead::Allowlist},
     // HUD Anti-Aliasing (2026-10-24), directly under UI quality: flat only. Its `menu flat_performance` token (tools\gen_settings_schema.py) is a page VR's
@@ -84,6 +89,8 @@ inline constexpr FlatPageRow kFlatVisualRows[] = {
     // Legacy glass lights (2026-11-06): which lights reach that dirt. Dimmed unless cockpit_glass is legacy, as the row above.
     {"visual", "cockpit_glass_lights", FlatRowRead::Allowlist},
     {"fix", "particle_billboard", FlatRowRead::Allowlist},
+    {"fix", "supercruise_dust", FlatRowRead::Allowlist},
+    {"fix", "normal_space_dust", FlatRowRead::Allowlist},
     // Normal-space dust appearance (2026-12-02): gain adds additive copies, offset copy adds one small viewport-offset copy.
     // Both live, menu visual, and affect flat/vscreen dust draws.
     {"fix", "normal_space_dust_gain", FlatRowRead::Allowlist},
@@ -154,16 +161,14 @@ inline const char* normalSpaceDustDisabledHint(bool dustOn, bool uiQualityOn, bo
     return nullptr;
 }
 
-// The XeSS Frame Generation rows (2026-11-12). Frames are generated only under XeSS-SR, so under any other mode neither row means anything. The performance
-// page omits them until Anti-aliasing is XeSS-SR, and omits the frames row until Frame generation is on (aaDependentRowHidden). Flat only. The dim below is
-// what a row that is still on the page would do; menu.cpp asks it and nothing else.
-inline bool xessFgToggleRowDim(bool flatProfile, bool antiAliasingIsXess) {
-    return flatProfile && !antiAliasingIsXess;
+// The toggle stays visible in F8 with AA Off so the player can see its hint.
+inline bool xessFgToggleRowDim(bool flatProfile, bool temporalAa) {
+    return flatProfile && !temporalAa;
 }
 
 // The frames row's dim: the toggle's, and while XeSS Frame Generation is off there is nothing for the multiplier to act on.
-inline bool xessFgFramesRowDim(bool flatProfile, bool antiAliasingIsXess, bool frameGenerationOn) {
-    return xessFgToggleRowDim(flatProfile, antiAliasingIsXess) || !frameGenerationOn;
+inline bool xessFgFramesRowDim(bool flatProfile, bool temporalAa, bool frameGenerationOn) {
+    return xessFgToggleRowDim(flatProfile, temporalAa) || !frameGenerationOn;
 }
 
 // A child of Anti-aliasing, or of XeSS Frame Generation. The performance page (and the installer's settings list) leaves it out until that parent is
@@ -186,8 +191,8 @@ inline bool aaDependentRowHidden(const char* key, const char* aaMode, bool fgOn)
     if (std::strcmp(key, "dittosr_sharpness") == 0 || std::strcmp(key, "dittosr_frame_weight") == 0 ||
         std::strcmp(key, "dittosr_anti_shimmer") == 0 || std::strcmp(key, "dittosr_sharpen") == 0)
         return !aaModeIs(aaMode, "dittosr");
-    if (std::strcmp(key, "xess_frame_generation") == 0) return !aaModeIs(aaMode, "xess");
-    if (std::strcmp(key, "xess_generated_frames") == 0) return !aaModeIs(aaMode, "xess") || !fgOn;
+    if (std::strcmp(key, "xess_generated_frames") == 0 || std::strcmp(key, "frame_generation_multiplier") == 0)
+        return !fgOn || !temporalModeEnabled(aaMode);
     return false;
 }
 
@@ -202,6 +207,18 @@ inline int xessFgFramesShown(int stored, unsigned maxFrames) {
     int v = stored < 1 ? 1 : stored > 3 ? 3 : stored;
     if (maxFrames != 0 && static_cast<unsigned>(v) > maxFrames) v = static_cast<int>(maxFrames);
     return v;
+}
+
+// The shared selector stores total displayed frames; legacy XeSS stores only
+// generated frames. Both controls obey the same runtime limit.
+inline bool frameGenerationFramesOptionEnabled(const char* key, int value, unsigned maxFrames) {
+    const int offset = std::strcmp(key, "frame_generation_multiplier") == 0 ? 1 : 0;
+    return xessFgFramesOptionEnabled(value - offset, maxFrames);
+}
+
+inline int frameGenerationFramesShown(const char* key, int stored, unsigned maxFrames) {
+    const int offset = std::strcmp(key, "frame_generation_multiplier") == 0 ? 1 : 0;
+    return xessFgFramesShown(stored - offset, maxFrames) + offset;
 }
 
 // The first Allowlist row whose dotted key `allows` refuses, or null. `allows` is

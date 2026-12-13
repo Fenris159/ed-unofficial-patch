@@ -21,11 +21,16 @@
 
 #include <cstdint>
 
+#include "../openxr/game_render_size.h"  // gameFacingDimension: what the game is told
+
 struct ID3D11Device;
 struct ID3D11DeviceContext;
 struct ID3D11Texture2D;
 
 namespace edvr {
+
+// The L and M presets are too expensive for DLAA and the Quality modes.
+inline unsigned dlaaSafe(unsigned preset) { return (preset == 12 || preset == 13) ? 11u : preset; }
 
 // The upscaler feature slots (dlaa.cpp's g_feature, fsr3_engine.cpp's g_ctx): each slot keeps its own feature, its own size
 // key and its own history, so two callers never share an accumulation. Slots 0 and 1 are the eyes' (slot 0 is also the flat
@@ -162,6 +167,19 @@ inline bool dlssChooseMode(const DlssModeRange modes[kDlssModeCount], unsigned w
 // per session, whatever the answer) and says why not when it is not:
 // the reason is a static string for the log. Cheap after the first call.
 bool dlaaAvailable(ID3D11Device* dev, const char** reason);
+
+// Per-eye warm-up size matching OpenVRSystem::GetRecommendedRenderTargetSize:
+// max across both eyes, normalized through gameFacingDimension so odd runtime
+// swapchain sizes (e.g. 4800x3745) warm the even size (4800x3746) the game
+// renders on frame 1 instead of rebuilding on the first frame.
+inline void temporalWarmSize(const uint32_t activeWidth[2],
+                             const uint32_t activeHeight[2],
+                             uint32_t* outW, uint32_t* outH) noexcept {
+    const uint32_t maxW = activeWidth[0] > activeWidth[1] ? activeWidth[0] : activeWidth[1];
+    const uint32_t maxH = activeHeight[0] > activeHeight[1] ? activeHeight[0] : activeHeight[1];
+    if (outW) *outW = openxr::gameFacingDimension(maxW);
+    if (outH) *outH = openxr::gameFacingDimension(maxH);
+}
 
 // The loading-screen warm-up (temporal_pass.cpp, warmTrainedOnce): initialises
 // NGX on ctx's device and makes the two full-frame features exactly as
