@@ -77,7 +77,7 @@ jobs:
           RELEASE_SIGNING: ${{ vars.SIGNPATH_RELEASE_SIGNING }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" = push ] && [ "$REF_TYPE" = tag ] && [ "$RELEASE_SIGNING" = true ]; then
+          if [ "$EVENT" = push ] && [ "$REF_TYPE" = tag ] && [ "$RELEASE_SIGNING" = true ] && [[ "$GITHUB_REF_NAME" != v*-rc.* ]]; then
             { echo "policy=release-signing"; echo "test=false"; echo "wait=3600"
               echo "subject=SignPath Foundation"; } >> "$GITHUB_OUTPUT"
             echo "Signing with release-signing"
