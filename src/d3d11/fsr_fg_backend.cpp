@@ -690,15 +690,17 @@ bool FsrFgBackend::Drain() {
 }
 
 FgPresentStatus FsrFgBackend::EndPresent(uint32_t id, bool) {
-    if (!state_) return {};
+    FgPresentStatus status{};
+    status.generationSuppressed = true;
+    if (!state_) return status;
     State& s = *state_;
-    if (s.drainFailed) return {};
+    if (s.drainFailed) return status;
     const size_t active = s.activeSlot;
     s.activeSlot = kSlots;
     Slot* slot = (active < kSlots && (s.slots[active].renderId == id || s.slots[active].presentationId == id))
                      ? &s.slots[active]
                      : FindSlot(id);
-    if (!slot) return {};
+    if (!slot) return status;
     // Steady-state presentation records a GPU-only fence; never block the CPU here.
     if (s.queue && s.fence && (slot->armed || slot->touched)) {
         const uint64_t done = ++s.fenceValue;
@@ -715,7 +717,8 @@ FgPresentStatus FsrFgBackend::EndPresent(uint32_t id, bool) {
         std::lock_guard<std::recursive_mutex> lock(s.mutex);
         if (slot->callbackPending) slot->needsPresentWait = true;
     }
-    return {};
+    status.generationSuppressed = active >= kSlots || !s.enabled || Failed();
+    return status;
 }
 
 void FsrFgBackend::Pause() {

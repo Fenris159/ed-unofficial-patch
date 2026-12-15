@@ -280,7 +280,8 @@ HRESULT FgHost::Present(UINT interval, UINT flags, const FgEnablePolicy& policy)
     s.tally.onStatus(status.valid, status.framesPresented, status.qpc);
     if (s.tally.wantsStats()) SampleFrameStatistics(s.proxy.Get());
     PublishPresented();
-    g_activeFrames.store(enable.enabled ? (s.framesState ? s.framesState : 1u) : 0u, std::memory_order_relaxed);
+    const bool generating = enable.enabled && !status.generationSuppressed;
+    g_activeFrames.store(generating ? (s.framesState ? s.framesState : 1u) : 0u, std::memory_order_relaxed);
     if (++s.presents == 1) Log::get().note("%s: first present hr=0x%08X", s.tag, unsigned(hr));
     s.frames.Advance();
     return hr;
