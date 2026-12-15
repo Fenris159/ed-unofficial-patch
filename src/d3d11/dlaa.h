@@ -21,6 +21,8 @@
 
 #include <cstdint>
 
+#include "../openxr/game_render_size.h"  // gameFacingDimension: what the game is told
+
 struct ID3D11Device;
 struct ID3D11DeviceContext;
 struct ID3D11Texture2D;
@@ -163,17 +165,30 @@ inline bool dlssChooseMode(const DlssModeRange modes[kDlssModeCount], unsigned w
 // the reason is a static string for the log. Cheap after the first call.
 bool dlaaAvailable(ID3D11Device* dev, const char** reason);
 
+// Per-eye warm-up size matching OpenVRSystem::GetRecommendedRenderTargetSize:
+// max across both eyes, normalized through gameFacingDimension so odd runtime
+// swapchain sizes (e.g. 4800x3745) warm the even size (4800x3746) the game
+// renders on frame 1 instead of rebuilding on the first frame.
+inline void temporalWarmSize(const uint32_t activeWidth[2],
+                             const uint32_t activeHeight[2],
+                             uint32_t* outW, uint32_t* outH) noexcept {
+    const uint32_t maxW = activeWidth[0] > activeWidth[1] ? activeWidth[0] : activeWidth[1];
+    const uint32_t maxH = activeHeight[0] > activeHeight[1] ? activeHeight[0] : activeHeight[1];
+    if (outW) *outW = openxr::gameFacingDimension(maxW);
+    if (outH) *outH = openxr::gameFacingDimension(maxH);
+}
+
 // The loading-screen warm-up (temporal_pass.cpp, warmTrainedOnce): initialises
 // NGX on ctx's device and makes the two full-frame features exactly as
-// dlaaEvaluate's next call would -- the same slots, the same key (w x h in
-// and out, DLAA, the current preset generation) -- so that call finds them
+// dlaaEvaluate's next call would -- the same slots, expected input and
+// output sizes and current preset generation -- so that call finds them
 // made and reuses them, or recreates on a size or preset mismatch as it
 // always did. initMs is the initialisation's duration (about zero
 // when NGX was already asked), createMs[eye] each create's (zero when the
 // feature already stood). False, with its reason, on the first refusal;
 // the state it leaves behind is the state the first evaluation would have
 // left, so nothing here needs undoing. Render thread only, like the rest.
-bool dlaaWarm(ID3D11DeviceContext* ctx, uint32_t w, uint32_t h,
+bool dlaaWarm(ID3D11DeviceContext* ctx, uint32_t w, uint32_t h, uint32_t outW, uint32_t outH,
               double* initMs, double createMs[2], const char** reason);
 
 // One eye, one frame (`eye` is the upscaler feature slot, kUpscalerSlots above:
