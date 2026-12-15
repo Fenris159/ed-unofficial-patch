@@ -2635,17 +2635,19 @@ void buildFlatStatus(MenuContent& c) {
         if (strcmp(kMenuRows[i].section, "fix") == 0 && strcmp(kMenuRows[i].key, fgKey) == 0) fgDef = i;
     const RestartState fgState = fgDef >= 0 ? rowConditionalState(fgDef) : RestartState::NotPending;
     const char* fgProblem = xessFgProblem();
-    in.fgProblem = fgProblem ? fgProblem : "";
+    const bool stopped = fgProblem && strncmp(fgProblem, "stopped: ", 9) == 0;
+    in.fgProblem = stopped ? fgProblem + 9 : fgProblem ? fgProblem : "";
     in.fgExclusiveFullscreen = xessFgExclusiveFullscreen();
-    if (shownFrameGenerationChoice() == FgChoice::Off) in.fg = FlatFgState::Off;
+    if (const uint32_t active = xessFgActiveGeneratedFrames()) {
+        in.fg = FlatFgState::On;
+        in.fgFactor = 1 + active;
+    } else if (shownFrameGenerationChoice() == FgChoice::Off) in.fg = FlatFgState::Off;
+    else if (stopped) in.fg = FlatFgState::Stopped;
     else if (fgDef >= 0 && rowWaiting(fgDef)) in.fg = FlatFgState::NextLaunch;
     else if (fgState == RestartState::Stopped || (!legacyFg && !xessFgBridged() && fgProblem)) in.fg = FlatFgState::Stopped;
     else if (!flatTemporalAaEnabled()) in.fg = FlatFgState::NeedsTemporalAa;
     else if (!legacyFg && !xessFgBridged()) in.fg = FlatFgState::NextLaunch;
-    else if (xessFgActiveGeneratedFrames() > 0) {
-        in.fg = FlatFgState::On;
-        in.fgFactor = 1 + xessFgActiveGeneratedFrames();
-    } else in.fg = FlatFgState::OnIdle;
+    else in.fg = FlatFgState::OnIdle;
 
     const std::string sharpening = shownText("fix", "render_sharpness");
     const std::string hud = shownText("fix", "ui_quality");
