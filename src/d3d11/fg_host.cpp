@@ -337,6 +337,7 @@ void FgHost::PublishPresented() {
 }
 
 void fgHostSetBridged(bool bridged) {
+    if (!bridged) g_activeFrames.store(0, std::memory_order_relaxed);
     g_bridged.store(bridged, std::memory_order_relaxed);
     if (bridged) g_everBridged.store(true, std::memory_order_relaxed);
 }
